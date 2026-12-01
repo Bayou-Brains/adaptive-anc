@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Adaptive ANC</string>
+    <string name="notification_channel_name">Adaptive ANC monitoring</string>
+    <string name="notification_channel_description">Shows the estimated noise level and the Liberty 4 Pro sound mode while monitoring is running.</string>
+    <string name="action_pause">Pause automation</string>
+    <string name="action_max_anc">Maximum ANC</string>
+    <string name="action_stop">Stop monitoring</string>
+</resources>
