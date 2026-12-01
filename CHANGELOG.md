@@ -18,6 +18,7 @@ New entries are for **Adaptive ANC for Soundcore Liberty 4 Pro (A3954)**, the An
 - ANC levels are not a claimed decibel reduction. Readings are estimated dBA
 - Docs and in-app copy describe this repository as Adaptive ANC for Liberty 4 Pro (A3954) on Android. There is no iOS or TestFlight build because control uses Classic Bluetooth RFCOMM
 - Tagged releases upload `adaptive-anc-debug.apk` so `releases/latest/download/adaptive-anc-debug.apk` stays current, plus a versioned copy
+- `android/buildSrc` resolves Kotlin from Maven Central as well as the Gradle Plugin Portal, so the upstream Android unit-test job can configure on a cold cache
 - GPL-3.0 `LICENSE.txt` and OpenSCQ30 copyright stay in place. Slider direction is credited to OpenSCQ30 `a3954.toml` and SckraT/OpenSCL4
 
 ### General
