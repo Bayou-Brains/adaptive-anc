@@ -1,5 +1,7 @@
 # Changelog
 
+New entries are for **Adaptive ANC for Soundcore Liberty 4 Pro (A3954)**, the Android app in this repository. Entries from v2.13.0 downward are the inherited history of [Oppzippy/OpenSCQ30](https://github.com/Oppzippy/OpenSCQ30) and stay here so that upstream copyright and change history are not dropped. License: [LICENSE.txt](LICENSE.txt) (GPL-3.0).
+
 ## Unreleased
 
 ### Adaptive ANC (Android, Liberty 4 Pro / A3954)
@@ -14,6 +16,9 @@
 
 - Earbud behavior is unverified on physical hardware here. See `HARDWARE_TESTING.md`
 - ANC levels are not a claimed decibel reduction. Readings are estimated dBA
+- Docs and in-app copy describe this repository as Adaptive ANC for Liberty 4 Pro (A3954) on Android. There is no iOS or TestFlight build because control uses Classic Bluetooth RFCOMM
+- Tagged releases upload `adaptive-anc-debug.apk` so `releases/latest/download/adaptive-anc-debug.apk` stays current, plus a versioned copy
+- GPL-3.0 `LICENSE.txt` and OpenSCQ30 copyright stay in place. Slider direction is credited to OpenSCQ30 `a3954.toml` and SckraT/OpenSCL4
 
 ### General
 

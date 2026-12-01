@@ -292,7 +292,7 @@ fun SettingsScreen(viewModel: RepoViewModel = viewModel()) {
             valueRange = 0f..300_000f,
         )
         Text("Stale microphone window ${config.staleAfterMs / 1000} s")
-        Text("This app runs on the phone. It does not use a cloud service, account, or analytics.")
+        Text("Adaptive ANC for Soundcore Liberty 4 Pro (A3954) runs on this Android phone. It does not use a cloud service, account, or analytics. There is no iOS version.")
     }
 }
 
@@ -375,7 +375,7 @@ fun SimulationScreen() {
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         DisclaimerBanner()
-        Text("Simulation uses the same engine as live monitoring and does not open Bluetooth or the microphone.")
+        Text("Simulation uses the Liberty 4 Pro (A3954) engine and does not open Bluetooth or the microphone.")
         Text("Simulated ${dba.roundToInt()} dBA est.")
         Slider(value = dba, onValueChange = { dba = it }, valueRange = 30f..100f)
         Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {

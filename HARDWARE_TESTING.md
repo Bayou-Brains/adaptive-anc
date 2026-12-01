@@ -1,8 +1,12 @@
-# Hardware testing and protocol findings
+# Hardware testing — Adaptive ANC for Liberty 4 Pro (A3954)
+
+These steps are for the Android Adaptive ANC app and a **Soundcore Liberty 4 Pro, model A3954**. There is no iOS or TestFlight build to test. Control uses Classic Bluetooth RFCOMM.
 
 Nothing in this workspace was run against a physical Liberty 4 Pro. Every earbud behavior below is **unverified on hardware** until you complete the steps. Unit tests only check the codec, the engine, and fakes.
 
-The app is not certified hearing protection. Estimated dBA from the phone microphone is not a dosimeter reading. The app cannot reliably react to sudden impulse noises.
+The app is not certified hearing protection. Estimated dBA from the phone microphone is not a dosimeter reading. The app cannot reliably react to sudden impulse noises. ANC levels are earbud steps, not a measured reduction in decibels.
+
+Packet bytes come from [Oppzippy/OpenSCQ30](https://github.com/Oppzippy/OpenSCQ30). The slider direction also follows the hardware note in [SckraT/OpenSCL4](https://github.com/SckraT/OpenSCL4). License: [LICENSE.txt](LICENSE.txt) (GPL-3.0).
 
 ## Where the bytes come from
 
@@ -27,7 +31,7 @@ Compared with:
 
 ## Slider bug in this fork
 
-`lib/src/devices/soundcore/a3954/modules/sound_modes/setting_handler.rs` in **this** tree maps slider 1–5 to ANC and 7–11 to transparency. That contradicts `a3954.toml` and the hardware note in OpenSCL4. Adaptive ANC follows the toml and OpenSCL4. The OpenSCQ30 settings screen in this fork was not changed, so that screen can still send the swapped mapping. Do not run both against the same earbuds while comparing levels until the handler is fixed and retested.
+`lib/src/devices/soundcore/a3954/modules/sound_modes/setting_handler.rs` in **this** tree maps slider 1–5 to ANC and 7–11 to transparency. That contradicts `a3954.toml` and the hardware note in OpenSCL4. The Adaptive ANC app follows the toml and OpenSCL4. The inherited OpenSCQ30 settings screen was not changed, so that screen can still send the swapped mapping. Do not run both against the same Liberty 4 Pro while comparing levels until the handler is fixed and retested.
 
 ## ANC levels 6–10
 

@@ -31,6 +31,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import dev.bayoubrains.adaptiveanc.R
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -122,7 +124,11 @@ fun DashboardScreen(viewModel: DashboardViewModel = viewModel()) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         DisclaimerBanner()
-        Text("Liberty 4 Pro", style = MaterialTheme.typography.headlineSmall)
+        Text(stringResource(R.string.product_model), style = MaterialTheme.typography.headlineSmall)
+        Text(
+            "Android only. This screen controls a Liberty 4 Pro (A3954), identified by name and then by serial prefix 3954.",
+            style = MaterialTheme.typography.bodyMedium,
+        )
         Text(connectionLabel(connection, snapshot?.serialNumber), style = MaterialTheme.typography.bodyMedium)
         val battery = snapshot?.battery
         Text(
@@ -134,14 +140,18 @@ fun DashboardScreen(viewModel: DashboardViewModel = viewModel()) {
             Button(onClick = {
                 viewModel.refreshDevices()
                 showDevices = true
-            }) { Text("Paired devices") }
+            }) { Text("Choose Liberty 4 Pro") }
             OutlinedButton(onClick = viewModel::disconnect) { Text("Disconnect") }
         }
         if (showDevices) {
+            val libertyDevices = devices.filter { it.likelyLiberty4Pro }
+            Text("Only paired devices named like Liberty 4 Pro or A3954 are listed. Other headphones are not controlled by this app.")
             if (devices.isEmpty()) {
-                Text("No paired devices yet. Pair Liberty 4 Pro in system Bluetooth settings, then refresh.")
+                Text("No paired Bluetooth devices. Pair the Soundcore Liberty 4 Pro in system settings, then refresh.")
+            } else if (libertyDevices.isEmpty()) {
+                Text("None of the paired devices look like a Liberty 4 Pro (A3954). The Bluetooth name needs to include “Liberty 4 Pro” or “A3954”.")
             }
-            devices.forEach { device ->
+            libertyDevices.forEach { device ->
                 OutlinedButton(
                     onClick = {
                         viewModel.connect(device)
@@ -150,10 +160,7 @@ fun DashboardScreen(viewModel: DashboardViewModel = viewModel()) {
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
-                        buildString {
-                            append(device.name)
-                            if (device.likelyLiberty4Pro) append(" · name matches A3954")
-                        },
+                        "${device.name} · Liberty 4 Pro (A3954)",
                     )
                 }
             }

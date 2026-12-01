@@ -19,7 +19,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import dev.bayoubrains.adaptiveanc.R
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -54,8 +56,12 @@ fun AdaptiveAncNav() {
         drawerContent = {
             ModalDrawerSheet {
                 Text(
-                    "Adaptive ANC",
+                    stringResource(R.string.product_title),
                     modifier = Modifier.padding(horizontal = 28.dp, vertical = 16.dp),
+                )
+                Text(
+                    stringResource(R.string.product_model),
+                    modifier = Modifier.padding(horizontal = 28.dp),
                 )
                 destinations.forEach { destination ->
                     NavigationDrawerItem(

@@ -1,10 +1,12 @@
-# Agent notes for Adaptive ANC
+# Agent notes — Adaptive ANC for Liberty 4 Pro (A3954)
 
-This repository is a fork of Oppzippy/OpenSCQ30. The Adaptive ANC app lives in `android/adaptive-anc` and does not replace the existing OpenSCQ30 Android app in `android/app`.
+This repository ships **Adaptive ANC for Soundcore Liberty 4 Pro (model A3954)** as the Android app in `android/adaptive-anc`. It is Android-only. A3954 control uses Classic Bluetooth RFCOMM, so do not add an iOS or TestFlight target for this app.
+
+The tree is a fork of [Oppzippy/OpenSCQ30](https://github.com/Oppzippy/OpenSCQ30). Keep that attribution. The inherited `android/app` module is the upstream multi-device OpenSCQ30 client and is not this product. Do not expand Adaptive ANC to other models.
 
 ## Licensing
 
-Keep `LICENSE.txt` (GPL-3.0). New code is GPL-3.0-or-later. Do not strip OpenSCQ30 copyright notices. Protocol comments should name the upstream file they were read from.
+Keep [LICENSE.txt](LICENSE.txt) (GPL-3.0). New Adaptive ANC code is GPL-3.0-or-later. Do not strip OpenSCQ30 copyright notices. Protocol comments should name the upstream file they were read from. The slider direction citation is SckraT/OpenSCL4 as well as `a3954.toml`.
 
 ## Protocol rules
 
@@ -19,7 +21,7 @@ A3954 facts already checked against this tree, `tools/soundcore-device-faker/dev
 - `06 81` sets the 4-byte sound-mode struct. Inbound `06 01` reports a sound-mode change.
 - Inbound `01 03` is left/right battery percent. Inbound `01 04` is charging flags.
 - Ambient byte: 0 ANC, 1 transparency, 2 normal, 3 airplane.
-- Slider: 7–11 ANC strength 1–5, 6 normal, 5–1 transparency strength 1–5. This matches the toml comment and OpenSCL4's hardware note. `a3954/modules/sound_modes/setting_handler.rs` in **this fork has the halves swapped**. Do not copy that handler.
+- Slider: 7–11 ANC strength 1–5, 6 normal, 5–1 transparency strength 1–5. This matches the toml comment and OpenSCL4's hardware note. `a3954/modules/sound_modes/setting_handler.rs` in **this fork has the halves swapped**. The Adaptive ANC app must not copy that handler.
 - This app's ANC levels 6–10 are those five strengths (level = slider − 1). They are a label, not a new wire field.
 - Preserve the airplane-update byte and the wind-noise byte when writing.
 - Case battery in the state body is raw 0–9, displayed as raw+1 out of 10 (`case_battery_level_custom` max 10, offset 1). Earbud batteries are percents (`dual_battery(100)`).
@@ -31,8 +33,10 @@ If a level or packet is missing upstream, document the gap and a manual test in 
 
 - On-device only. No cloud, accounts, ads, analytics, or raw-audio upload or storage.
 - No root. No firmware flashing.
+- UI and docs say this app is for Liberty 4 Pro (A3954) on Android, that it is not certified hearing protection, that uncalibrated readings are estimated dBA, and that it cannot reliably react to impulse noise.
 - Say "estimated dBA" when the user has not stored a calibration offset.
 - Do not describe ANC steps as a dB reduction.
+- The device picker offers paired devices whose names look like Liberty 4 Pro or A3954. Serial prefix `3954` is the check after connect.
 - Microphone capture starts from a visible user action. Do not add a boot receiver that restarts recording.
 - Prefer `MediaRecorder.AudioSource.UNPROCESSED`, then voice recognition, then the mic. Pin `TYPE_BUILTIN_MIC` when the API allows it. Do not switch `AudioManager` into a call mode.
 
