@@ -2,6 +2,20 @@
 
 OpenSCQ30 is free software for controlling settings for Soundcore headphones and earbuds. It was originally intended for the Soundcore Life Q30, after which the project was named, but a range of devices are now supported.
 
+### Adaptive ANC for Liberty 4 Pro
+
+This fork adds a separate Android app, **Adaptive ANC**, for the Soundcore Liberty 4 Pro (model A3954). It watches the phone microphone and can switch the earbuds between ANC, transparency, and normal mode. It runs entirely on the phone: no account, cloud service, analytics, or firmware changes.
+
+The app is not certified hearing protection. Uncalibrated readings are estimated dBA, and it cannot reliably react to sudden impulse noises. Sound-mode bytes come from the OpenSCQ30 protocol described in [HARDWARE_TESTING.md](HARDWARE_TESTING.md). Physical behavior on a pair of earbuds has not been verified in this workspace.
+
+Build the debug APK from `android/`:
+
+```sh
+./gradlew :adaptive-anc:testDebugUnitTest :adaptive-anc:assembleDebug
+```
+
+The debug APK is `android/adaptive-anc/build/outputs/apk/debug/adaptive-anc-debug.apk`. See [ARCHITECTURE.md](ARCHITECTURE.md) and [android/adaptive-anc/README.md](android/adaptive-anc/README.md).
+
 ### Supported Platforms
 
 [x] Windows - Ready  

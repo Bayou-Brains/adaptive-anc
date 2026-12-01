@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Adaptive ANC (Android, Liberty 4 Pro / A3954)
+
+#### Features
+
+- Add the on-device Adaptive ANC app (`android/adaptive-anc`) with dashboard, profiles, progressive bands, calibration, history, diagnostics, and simulation
+- Drive A3954 sound mode with the OpenSCQ30 RFCOMM commands `01 01`, `06 81`, and inbound `06 01` / `01 03` / `01 04`
+- Map the five ANC steps to UI levels 6–10 (wire slider 7–11) using the hardware-checked direction from OpenSCL4 and `a3954.toml`, not the swapped handler in this fork
+
+#### Notes
+
+- Earbud behavior is unverified on physical hardware here. See `HARDWARE_TESTING.md`
+- ANC levels are not a claimed decibel reduction. Readings are estimated dBA
+
 ### General
 
 #### Features
