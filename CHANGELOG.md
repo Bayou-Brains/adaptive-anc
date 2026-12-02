@@ -21,6 +21,7 @@ New entries are for **Adaptive ANC for Soundcore Liberty 4 Pro (A3954)**, the An
 - `android/buildSrc` resolves Kotlin from Maven Central as well as the Gradle Plugin Portal, so the upstream Android unit-test job can configure on a cold cache
 - Lower `minSdk` to 25 (Android 7.1.2). Version 0.1.0 required API 26, which made Android 7.1.2 report "There was a problem parsing the package." Version 0.1.1 is signed with APK Signature Scheme v1 and v2
 - Skip the unprocessed microphone unless the phone reports support, and fall back when the first samples stay silent. In-app logs mirror to logcat tag `AdaptiveANC`
+- Estimated dBA adds a +94 dB phone-mic reference to A-weighted dBFS and stays inside 0–130. Peak is dBFS inside −100–0. Pause releases the microphone, Stop stops the foreground service, and the dashboard Connect button opens RFCOMM (secure, then insecure, including standard SPP)
 - GPL-3.0 `LICENSE.txt` and OpenSCQ30 copyright stay in place. Slider direction is credited to OpenSCQ30 `a3954.toml` and SckraT/OpenSCL4
 
 ### General

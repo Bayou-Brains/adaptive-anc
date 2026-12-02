@@ -14,6 +14,7 @@ data class PairedDevice(
 )
 
 interface SoundcoreTransport {
+    val serviceUuid: String
     val incoming: Flow<ByteArray>
     val connected: StateFlow<Boolean>
     suspend fun write(bytes: ByteArray)

@@ -22,19 +22,21 @@ import dev.bayoubrains.adaptiveanc.noise.MonitorEvent
 import dev.bayoubrains.adaptiveanc.noise.PhoneMicrophone
 import dev.bayoubrains.adaptiveanc.noise.phoneCallActive
 import dev.bayoubrains.adaptiveanc.protocol.DesiredMode
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 data class SessionUi(
     val running: Boolean = false,
     val estimatedDba: Double? = null,
-    val peakDba: Double? = null,
+    val peakDbfs: Double? = null,
     val calibrated: Boolean = false,
     val clipped: Boolean = false,
     val modeLabel: String = "—",
@@ -63,30 +65,56 @@ class MonitoringSession(
     private var loggedFirstLevel = false
     private var lastDecision = ""
 
+    private val micPaused = MutableStateFlow(false)
+    private var capture: Job? = null
+    val runState = MonitoringRunState()
+
     fun start() {
-        if (job?.isActive == true) return
+        diagnostics.info("monitor", "monitoring start")
+        micPaused.value = false
+        runState.onStart()
         engine.setRuntimeEnabled(true)
+        if (job?.isActive == true) return
         job = scope.launch { runMonitoring() }
     }
 
     fun stop() {
+        diagnostics.info("monitor", "monitoring stop")
+        runState.onStop()
+        micPaused.value = false
+        capture?.cancel()
         job?.cancel()
         job = null
-        uiState.value = uiState.value.copy(running = false, status = "Stopped", failure = null)
-        diagnostics.info("monitor", "Monitoring stopped")
+        uiState.value = uiState.value.copy(
+            running = false,
+            status = "Stopped",
+            failure = null,
+            estimatedDba = null,
+            peakDbfs = null,
+        )
     }
 
     fun pauseAutomation() {
+        diagnostics.info("monitor", "monitoring pause")
+        runState.onPause()
         engine.setRuntimeEnabled(false)
-        uiState.value = uiState.value.copy(status = "Automation paused")
-        diagnostics.log("automation", "Paused from the notification or the dashboard")
+        micPaused.value = true
+        capture?.cancel()
+        uiState.value = uiState.value.copy(status = "Paused", running = job?.isActive == true)
     }
 
     fun resumeAutomation() {
+        diagnostics.info("monitor", "monitoring resume")
+        val wasPaused = runState.phase == MonitoringRunState.Phase.PAUSED || micPaused.value
+        micPaused.value = false
+        if (wasPaused) runState.onResume()
         engine.setRuntimeEnabled(true)
         engine.resumeAutomation()
-        uiState.value = uiState.value.copy(status = "Automation on")
-        diagnostics.log("automation", "Automation resumed")
+        uiState.value = uiState.value.copy(status = "Resuming", failure = null, running = true)
+        if (job?.isActive != true) {
+            runState.onStart()
+            job = scope.launch { runMonitoring() }
+        }
     }
 
     fun maximumAnc() {
@@ -102,13 +130,13 @@ class MonitoringSession(
         }
     }
 
-    fun manual(mode: DesiredMode) {
-        scope.launch {
-            val current = settings.current()
-            engine.noteUserOverride(clock.nowMs(), current.config)
-            val outcome = earbuds.setDesired(mode)
-            diagnostics.log("command", "Manual ${label(mode)}: $outcome")
-        }
+    suspend fun sendManual(mode: DesiredMode): CommandOutcome {
+        diagnostics.info("command", "manual button ${label(mode)}")
+        val current = settings.current()
+        engine.noteUserOverride(clock.nowMs(), current.config)
+        val outcome = earbuds.setDesired(mode)
+        diagnostics.info("command", "Manual ${label(mode)}: $outcome")
+        return outcome
     }
 
     private suspend fun runMonitoring() {
@@ -116,6 +144,11 @@ class MonitoringSession(
         diagnostics.log("monitor", "Monitoring started from the foreground")
         val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         while (scope.isActive && job?.isActive != false) {
+            if (micPaused.value) {
+                uiState.value = uiState.value.copy(status = "Paused", running = true, failure = null)
+                micPaused.first { paused -> !paused }
+                continue
+            }
             if (phoneCallActive(audio)) {
                 suspendFor("Paused during a call. The microphone stays closed until the call ends.")
                 delay(500)
@@ -155,37 +188,49 @@ class MonitoringSession(
             )
             diagnostics.info("mic", "Opened ${source.sourceLabel}")
             try {
-                monitor.levels(
-                    source,
-                    MonitorConfig(
-                        measurementIntervalMs = prefs.measurementIntervalMs,
-                        windowMs = prefs.windowMs,
-                        calibrationOffsetDb = prefs.calibrationOffsetDb,
-                        calibrated = prefs.calibrated,
-                    ),
-                ).collect { event ->
-                    if (phoneCallActive(audio)) {
-                        throw CallInterrupted()
-                    }
-                    when (event) {
-                        is MonitorEvent.Failed -> {
-                            uiState.value = uiState.value.copy(failure = event.reason, status = "Microphone failed")
-                            diagnostics.log("mic", event.reason)
-                            val config = settings.current().config
-                            engine.evaluate(null, clock.nowMs(), earbuds.confirmedMode()?.desiredOrNull(), config)
-                            throw MicFailed()
-                        }
-                        is MonitorEvent.Level -> {
-                            val currentPreference = settings.current().audioSource
-                            if (currentPreference != openedWith) {
-                                diagnostics.info("mic", "Audio source preference changed to $currentPreference. Reopening.")
-                                source.release()
-                                throw ReopenMicrophone()
+                kotlinx.coroutines.coroutineScope {
+                    val child = launch {
+                        monitor.levels(
+                            source,
+                            MonitorConfig(
+                                measurementIntervalMs = prefs.measurementIntervalMs,
+                                windowMs = prefs.windowMs,
+                                calibrationOffsetDb = prefs.calibrationOffsetDb,
+                                calibrated = prefs.calibrated,
+                            ),
+                        ).collect { event ->
+                            if (micPaused.value) throw PausedMicrophone()
+                            if (phoneCallActive(audio)) {
+                                throw CallInterrupted()
                             }
-                            onLevel(event)
+                            when (event) {
+                                is MonitorEvent.Failed -> {
+                                    uiState.value = uiState.value.copy(failure = event.reason, status = "Microphone failed")
+                                    diagnostics.error("mic", event.reason)
+                                    val config = settings.current().config
+                                    engine.evaluate(null, clock.nowMs(), earbuds.confirmedMode()?.desiredOrNull(), config)
+                                    throw MicFailed()
+                                }
+                                is MonitorEvent.Level -> {
+                                    val currentPreference = settings.current().audioSource
+                                    if (currentPreference != openedWith) {
+                                        diagnostics.info("mic", "Audio source preference changed to $currentPreference. Reopening.")
+                                        source.release()
+                                        throw ReopenMicrophone()
+                                    }
+                                    onLevel(event)
+                                }
+                            }
                         }
                     }
+                    capture = child
+                    child.join()
                 }
+            } catch (cancelled: CancellationException) {
+                if (!micPaused.value) throw cancelled
+                uiState.value = uiState.value.copy(status = "Paused", running = true, failure = null)
+            } catch (_: PausedMicrophone) {
+                uiState.value = uiState.value.copy(status = "Paused", running = true, failure = null)
             } catch (_: CallInterrupted) {
                 suspendFor("Paused during a call. Monitoring resumes when the call ends.")
             } catch (_: MicFailed) {
@@ -198,6 +243,7 @@ class MonitoringSession(
     }
 
     private suspend fun onLevel(event: MonitorEvent.Level) {
+        if (runState.phase == MonitoringRunState.Phase.STOPPED || micPaused.value) return
         val prefs = settings.current()
         val deviceMode = earbuds.confirmedMode()
         val desired = deviceMode?.desiredOrNull()
@@ -233,7 +279,7 @@ class MonitoringSession(
             diagnostics.info(
                 "mic",
                 "first level est ${formatDba(event.sample.estimatedDba)} dBA " +
-                    "peak ${formatDba(event.peakDba)} uncal ${"%.1f".format(event.uncalibratedDba)}",
+                    "peak ${"%.0f".format(event.peakDbfs)} dBFS uncal ${formatDba(event.uncalibratedDba)} dBA",
             )
         }
         val nowEpoch = System.currentTimeMillis()
@@ -241,7 +287,7 @@ class MonitoringSession(
             lastHeartbeatMs = nowEpoch
             diagnostics.debug(
                 "mic",
-                "heartbeat est ${formatDba(event.sample.estimatedDba)} dBA peak ${formatDba(event.peakDba)} " +
+                "heartbeat est ${formatDba(event.sample.estimatedDba)} dBA peak ${"%.0f".format(event.peakDbfs)} dBFS " +
                     "mode ${earbuds.confirmedMode()?.displayLabel() ?: "—"}",
             )
         }
@@ -249,7 +295,7 @@ class MonitoringSession(
         uiState.value = uiState.value.copy(
             running = true,
             estimatedDba = event.sample.estimatedDba,
-            peakDba = event.peakDba,
+            peakDbfs = event.peakDbfs,
             calibrated = event.sample.calibrated,
             clipped = event.sample.clipped,
             modeLabel = modeLabel,
@@ -287,6 +333,35 @@ class MonitoringSession(
     private class CallInterrupted : RuntimeException()
     private class MicFailed : RuntimeException()
     private class ReopenMicrophone : RuntimeException()
+    private class PausedMicrophone : RuntimeException()
+}
+
+/** Pause, resume, and stop rules. The session follows these transitions. */
+class MonitoringRunState {
+    enum class Phase { IDLE, RUNNING, PAUSED, STOPPED }
+
+    var phase: Phase = Phase.IDLE
+        private set
+
+    fun onStart(): Phase {
+        phase = Phase.RUNNING
+        return phase
+    }
+
+    fun onPause(): Phase {
+        if (phase == Phase.RUNNING) phase = Phase.PAUSED
+        return phase
+    }
+
+    fun onResume(): Phase {
+        if (phase == Phase.PAUSED) phase = Phase.RUNNING
+        return phase
+    }
+
+    fun onStop(): Phase {
+        phase = Phase.STOPPED
+        return phase
+    }
 }
 
 private fun label(mode: DesiredMode): String = when (mode) {

@@ -19,7 +19,7 @@ import kotlinx.coroutines.withTimeout
 sealed interface ConnectionStatus {
     data object Idle : ConnectionStatus
     data object Connecting : ConnectionStatus
-    data class Connected(val device: PairedDevice) : ConnectionStatus
+    data class Connected(val device: PairedDevice, val serviceUuid: String) : ConnectionStatus
     data class Reconnecting(val attempt: Int, val nextDelayMs: Long) : ConnectionStatus
     data class Failed(val reason: String) : ConnectionStatus
     data object Disconnected : ConnectionStatus
@@ -62,6 +62,7 @@ class BluetoothConnectionManager(
     private suspend fun runSession(device: PairedDevice) {
         var attempt = 0
         var backoff = config.initialBackoffMs
+        var lastReason = "Could not open RFCOMM"
         while (attempt < config.maxAttempts) {
             attempt += 1
             statusState.value = ConnectionStatus.Connecting
@@ -69,16 +70,18 @@ class BluetoothConnectionManager(
                 withTimeout(config.connectTimeoutMs) { connector.connect(device) }
             } catch (cancelled: CancellationException) {
                 if (cancelled is TimeoutCancellationException) {
+                    lastReason = "RFCOMM timed out"
                     null
                 } else {
                     throw cancelled
                 }
-            } catch (_: Exception) {
+            } catch (error: Exception) {
+                lastReason = error.message ?: error.javaClass.simpleName
                 null
             }
             if (opened != null) {
                 transportState.value = opened
-                statusState.value = ConnectionStatus.Connected(device)
+                statusState.value = ConnectionStatus.Connected(device, opened.serviceUuid)
                 attempt = 0
                 backoff = config.initialBackoffMs
                 try {
@@ -91,9 +94,7 @@ class BluetoothConnectionManager(
                 transportState.value = null
             }
             if (attempt >= config.maxAttempts) {
-                statusState.value = ConnectionStatus.Failed(
-                    "Could not keep a connection after ${config.maxAttempts} attempts",
-                )
+                statusState.value = ConnectionStatus.Failed(lastReason)
                 return
             }
             statusState.value = ConnectionStatus.Reconnecting(attempt, backoff)

@@ -211,6 +211,7 @@ private class FakeTransport(connected: Boolean = true) : SoundcoreTransport {
     private val incomingChannel = Channel<ByteArray>(Channel.UNLIMITED)
     override val incoming = incomingChannel.receiveAsFlow()
     private val connectedState = MutableStateFlow(connected)
+    override val serviceUuid: String = "test-uuid"
     override val connected: StateFlow<Boolean> = connectedState.asStateFlow()
     val written = mutableListOf<ByteArray>()
     var responder: (suspend (ByteArray) -> Unit)? = null

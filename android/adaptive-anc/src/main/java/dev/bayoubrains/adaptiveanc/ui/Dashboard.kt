@@ -6,6 +6,7 @@ package dev.bayoubrains.adaptiveanc.ui
 
 import android.Manifest
 import android.app.Application
+import android.content.Context
 import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -23,6 +24,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,18 +44,22 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.google.accompanist.permissions.ExperimentalPermissionsApi
 import com.google.accompanist.permissions.rememberMultiplePermissionsState
 import dev.bayoubrains.adaptiveanc.AdaptiveAncApplication
+import dev.bayoubrains.adaptiveanc.bluetooth.CommandOutcome
 import dev.bayoubrains.adaptiveanc.bluetooth.ConnectionStatus
 import dev.bayoubrains.adaptiveanc.bluetooth.PairedDevice
 import dev.bayoubrains.adaptiveanc.data.AppSettings
 import dev.bayoubrains.adaptiveanc.engine.EngineConfig
 import dev.bayoubrains.adaptiveanc.protocol.DesiredMode
+import dev.bayoubrains.adaptiveanc.protocol.ExistingSoundcoreProtocolAdapter
 import dev.bayoubrains.adaptiveanc.service.MonitoringForegroundService
 import dev.bayoubrains.adaptiveanc.session.formatDba
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
 
 class DashboardViewModel(app: Application) : AndroidViewModel(app) {
@@ -67,6 +73,7 @@ class DashboardViewModel(app: Application) : AndroidViewModel(app) {
     val connection = container.bluetooth.status
     val snapshot = container.earbuds.snapshot
     val devices = MutableStateFlow<List<PairedDevice>>(emptyList())
+    val manualFeedback = MutableStateFlow("")
 
     fun refreshDevices() {
         viewModelScope.launch {
@@ -76,13 +83,27 @@ class DashboardViewModel(app: Application) : AndroidViewModel(app) {
 
     fun connect(device: PairedDevice) {
         viewModelScope.launch {
+            container.diagnostics.info("bluetooth", "Connect tapped for ${device.name}")
             container.settings.update { it.copy(lastDeviceAddress = device.address) }
             container.bluetooth.connect(device)
-            container.diagnostics.log("bluetooth", "Connecting to ${device.name}")
+        }
+    }
+
+    fun connectPreferred() {
+        viewModelScope.launch {
+            val listed = runCatching { container.bluetooth.pairedDevices() }.getOrDefault(emptyList())
+            devices.value = listed
+            val target = listed.firstOrNull { it.likelyLiberty4Pro }
+            if (target == null) {
+                manualFeedback.value = "No paired Liberty 4 Pro. Pair soundcore Liberty 4 Pro, then tap Connect."
+                return@launch
+            }
+            connect(target)
         }
     }
 
     fun disconnect() {
+        container.diagnostics.info("bluetooth", "Disconnect tapped")
         container.bluetooth.disconnect()
     }
 
@@ -96,11 +117,52 @@ class DashboardViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun manual(mode: DesiredMode) {
-        container.session.manual(mode)
+        viewModelScope.launch {
+            val label = manualLabel(mode)
+            if (container.bluetooth.status.value !is ConnectionStatus.Connected) {
+                val listed = runCatching { container.bluetooth.pairedDevices() }.getOrDefault(emptyList())
+                devices.value = listed
+                val target = listed.firstOrNull { it.likelyLiberty4Pro }
+                if (target == null) {
+                    manualFeedback.value = "Not connected — tap Connect above first"
+                    container.diagnostics.info("command", "Manual $label: not connected")
+                    return@launch
+                }
+                manualFeedback.value = "Connecting..."
+                container.bluetooth.connect(target)
+                val reached = withTimeoutOrNull(12_000) {
+                    container.bluetooth.status.first { status ->
+                        status is ConnectionStatus.Connected || status is ConnectionStatus.Failed
+                    }
+                }
+                if (reached !is ConnectionStatus.Connected) {
+                    manualFeedback.value = "Not connected — tap Connect above first"
+                    return@launch
+                }
+            }
+            manualFeedback.value = "Sending $label"
+            val outcome = container.session.sendManual(mode)
+            manualFeedback.value = if (outcome == CommandOutcome.DISCONNECTED) {
+                "Not connected — tap Connect above first"
+            } else {
+                "Sent $label"
+            }
+        }
     }
 
     fun pause() = container.session.pauseAutomation()
     fun resume() = container.session.resumeAutomation()
+
+    fun stopMonitoring(context: Context) {
+        container.session.stop()
+        MonitoringForegroundService.stop(context)
+    }
+
+    private fun manualLabel(mode: DesiredMode): String = when (mode) {
+        is DesiredMode.Anc -> "ANC (level ${mode.level})"
+        is DesiredMode.Transparency -> "Transparency (level ${mode.level})"
+        DesiredMode.Normal -> "Normal"
+    }
 
     fun notePermissions(granted: Boolean, missing: List<String>) {
         if (granted) {
@@ -120,9 +182,11 @@ fun DashboardScreen(viewModel: DashboardViewModel = viewModel()) {
     val connection by viewModel.connection.collectAsState()
     val snapshot by viewModel.snapshot.collectAsState()
     val devices by viewModel.devices.collectAsState()
+    val manualFeedback by viewModel.manualFeedback.collectAsState()
     val config = settings.config
     val permissions = rememberMultiplePermissionsState(monitoringPermissions())
-    var showDevices by remember { mutableStateOf(false) }
+    var showAllBonded by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { viewModel.refreshDevices() }
 
     Column(
         modifier = Modifier
@@ -137,6 +201,7 @@ fun DashboardScreen(viewModel: DashboardViewModel = viewModel()) {
             "Android only. This screen controls a Liberty 4 Pro (A3954), identified by name and then by serial prefix 3954.",
             style = MaterialTheme.typography.bodyMedium,
         )
+        Text("Liberty 4 Pro connection", style = MaterialTheme.typography.titleMedium)
         Text(connectionLabel(connection, snapshot?.serialNumber), style = MaterialTheme.typography.bodyMedium)
         val battery = snapshot?.battery
         Text(
@@ -144,34 +209,36 @@ fun DashboardScreen(viewModel: DashboardViewModel = viewModel()) {
                 "R ${battery?.rightPercent?.let { "$it%" } ?: "—"}  " +
                 "Case ${battery?.caseLevelOutOf10?.let { "$it/10" } ?: "—"}",
         )
+        val connected = connection is ConnectionStatus.Connected
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = {
+                if (connected) viewModel.disconnect() else viewModel.connectPreferred()
+            }) { Text(if (connected) "Disconnect" else "Connect") }
+            OutlinedButton(onClick = {
+                showAllBonded = !showAllBonded
                 viewModel.refreshDevices()
-                showDevices = true
-            }) { Text("Choose Liberty 4 Pro") }
-            OutlinedButton(onClick = viewModel::disconnect) { Text("Disconnect") }
+            }) { Text(if (showAllBonded) "Soundcore only" else "All bonded devices") }
         }
-        if (showDevices) {
-            val libertyDevices = devices.filter { it.likelyLiberty4Pro }
-            Text("Only paired devices named like Liberty 4 Pro or A3954 are listed. Other headphones are not controlled by this app.")
-            if (devices.isEmpty()) {
-                Text("No paired Bluetooth devices. Pair the Soundcore Liberty 4 Pro in system settings, then refresh.")
-            } else if (libertyDevices.isEmpty()) {
-                Text("None of the paired devices look like a Liberty 4 Pro (A3954). The Bluetooth name needs to include “Liberty 4 Pro” or “A3954”.")
+        val listed = if (showAllBonded) {
+            devices
+        } else {
+            devices.filter { ExistingSoundcoreProtocolAdapter.matchesSoundcoreName(it.name) }
+        }
+        if (devices.isEmpty()) {
+            Text("No paired Bluetooth devices. Pair the Soundcore Liberty 4 Pro in system settings.")
+        } else if (listed.isEmpty()) {
+            Text("No bonded device is named Liberty 4 Pro or Soundcore. Use All bonded devices to pick one.")
+        }
+        listed.forEach { device ->
+            val tag = when {
+                device.likelyLiberty4Pro -> "Liberty 4 Pro (A3954)"
+                ExistingSoundcoreProtocolAdapter.matchesSoundcoreName(device.name) -> "Soundcore"
+                else -> "Bonded"
             }
-            libertyDevices.forEach { device ->
-                OutlinedButton(
-                    onClick = {
-                        viewModel.connect(device)
-                        showDevices = false
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(
-                        "${device.name} · Liberty 4 Pro (A3954)",
-                    )
-                }
-            }
+            OutlinedButton(
+                onClick = { viewModel.connect(device) },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("${device.name} · $tag") }
         }
         val dba = session.estimatedDba
         Text(
@@ -181,10 +248,12 @@ fun DashboardScreen(viewModel: DashboardViewModel = viewModel()) {
             color = MaterialTheme.colorScheme.primary,
         )
         Text(
-            if (session.calibrated) "Estimated dBA, calibrated offset applied" else "Estimated dBA, uncalibrated",
+            if (session.calibrated) "Estimated dBA" else "Estimated dBA (uncalibrated)",
             style = MaterialTheme.typography.titleMedium,
         )
-        Text("Peak ${session.peakDba?.let { formatDba(it) } ?: "—"} · ${session.microphone.ifBlank { "mic idle" }}")
+        Text(
+            "Peak ${session.peakDbfs?.let { "${"%.0f".format(it)} dBFS" } ?: "—"} · ${session.microphone.ifBlank { "mic idle" }}",
+        )
         if (session.clipped) Text("Microphone is clipping. The estimate is unreliable.", color = MaterialTheme.colorScheme.error)
         NoiseMeter(dba = dba, activation = config.ancActivationThresholdDba, deactivation = config.ancDeactivationThresholdDba)
         Text("Sound mode: ${snapshot?.soundMode?.displayLabel() ?: session.modeLabel}")
@@ -211,6 +280,7 @@ fun DashboardScreen(viewModel: DashboardViewModel = viewModel()) {
             }) { Text(if (session.running) "Monitoring" else "Start monitoring") }
             OutlinedButton(onClick = viewModel::pause) { Text("Pause") }
             OutlinedButton(onClick = viewModel::resume) { Text("Resume") }
+            OutlinedButton(onClick = { viewModel.stopMonitoring(context) }) { Text("Stop") }
         }
         if (!permissions.allPermissionsGranted) {
             Text("Microphone, Bluetooth, and notification permission are required before monitoring can start.")
@@ -238,6 +308,9 @@ fun DashboardScreen(viewModel: DashboardViewModel = viewModel()) {
             Button(onClick = { viewModel.manual(DesiredMode.Anc(config.ancLevel)) }) { Text("ANC") }
             Button(onClick = { viewModel.manual(DesiredMode.Transparency(config.transparencyLevel)) }) { Text("Transparency") }
             Button(onClick = { viewModel.manual(DesiredMode.Normal) }) { Text("Normal") }
+        }
+        if (manualFeedback.isNotBlank()) {
+            Text(manualFeedback, style = MaterialTheme.typography.bodyMedium)
         }
         config.validationError()?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     }
@@ -280,12 +353,12 @@ private fun connectionLabel(status: ConnectionStatus, serial: String?): String {
         serial.startsWith("3954") -> "Serial prefix 3954"
         else -> "Serial does not start with 3954"
     }
-    return when (status) {
-        ConnectionStatus.Idle -> "Not connected. $identity"
-        ConnectionStatus.Connecting -> "Connecting. $identity"
-        is ConnectionStatus.Connected -> "Connected to ${status.device.name}. $identity"
-        is ConnectionStatus.Reconnecting -> "Reconnecting, attempt ${status.attempt}. $identity"
+    val state = when (status) {
+        ConnectionStatus.Idle, ConnectionStatus.Disconnected -> "Disconnected"
+        ConnectionStatus.Connecting -> "Connecting..."
+        is ConnectionStatus.Connected -> "Connected (RFCOMM) ${status.serviceUuid}"
+        is ConnectionStatus.Reconnecting -> "Connecting... attempt ${status.attempt}"
         is ConnectionStatus.Failed -> status.reason
-        ConnectionStatus.Disconnected -> "Disconnected. $identity"
     }
+    return "$state. $identity"
 }

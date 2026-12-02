@@ -42,14 +42,23 @@ class AndroidBluetoothConnector(
             emptySet()
         }
         val devices = bonded.map { device ->
-            val name = device.name ?: device.address
+            val name = device.name?.takeIf { it.isNotBlank() } ?: "Unnamed device"
             PairedDevice(
                 name = name,
                 address = device.address,
                 likelyLiberty4Pro = ExistingSoundcoreProtocolAdapter.looksLikeLiberty4ProName(name),
             )
         }.sortedByDescending { it.likelyLiberty4Pro }
-        trace("paired scan: ${devices.size} devices, ${devices.count { it.likelyLiberty4Pro }} named like Liberty 4 Pro")
+        val matched = devices.filter { device ->
+            ExistingSoundcoreProtocolAdapter.matchesSoundcoreName(device.name)
+        }
+        trace(
+            "bonded devices matched: " + if (matched.isEmpty()) {
+                "none"
+            } else {
+                matched.joinToString { it.name }
+            },
+        )
         devices
     }
 
@@ -58,22 +67,43 @@ class AndroidBluetoothConnector(
         trace("connect ${device.name}")
         val remote = adapter?.getRemoteDevice(device.address)
             ?: throw IOException("Bluetooth is off")
+        val advertised = try {
+            remote.uuids?.map { it.uuid }.orEmpty()
+        } catch (_: SecurityException) {
+            emptyList()
+        }
+        trace(
+            "SDP uuids: " + if (advertised.isEmpty()) {
+                "none cached"
+            } else {
+                advertised.joinToString { it.toString() }
+            },
+        )
         var last: Exception? = null
-        for (uuid in candidateUuids(remote)) {
-            trace("RFCOMM try $uuid")
+        for (attempt in socketAttempts(advertised)) {
+            val mode = if (attempt.insecure) "insecure" else "secure"
+            trace("RFCOMM try $mode ${attempt.uuid}")
             val socket = try {
-                remote.createRfcommSocketToServiceRecord(uuid)
+                if (attempt.insecure) {
+                    remote.createInsecureRfcommSocketToServiceRecord(attempt.uuid)
+                } else {
+                    remote.createRfcommSocketToServiceRecord(attempt.uuid)
+                }
             } catch (error: SecurityException) {
                 trace("RFCOMM permission missing")
                 throw IOException("Bluetooth connect permission is missing", error)
+            } catch (error: Exception) {
+                trace("RFCOMM $mode ${attempt.uuid} create failed: ${error.javaClass.simpleName}")
+                last = error
+                continue
             }
             try {
                 adapter?.cancelDiscovery()
                 socket.connect()
-                trace("RFCOMM open $uuid")
-                return@withContext AndroidRfcommTransport(socket)
+                trace("RFCOMM open $mode ${attempt.uuid}")
+                return@withContext AndroidRfcommTransport(socket, attempt.uuid.toString())
             } catch (error: Exception) {
-                trace("RFCOMM $uuid failed: ${error.javaClass.simpleName}")
+                trace("RFCOMM $mode ${attempt.uuid} failed: ${error.javaClass.simpleName}")
                 last = error
                 runCatching { socket.close() }
             }
@@ -81,22 +111,20 @@ class AndroidBluetoothConnector(
         throw last ?: IOException("No RFCOMM service accepted the connection")
     }
 
-    @SuppressLint("MissingPermission")
-    private fun candidateUuids(device: BluetoothDevice): List<UUID> {
-        val advertised = try {
-            device.uuids?.map { it.uuid }?.filter { uuid ->
-                ExistingSoundcoreProtocolAdapter.isVendorRfcommUuid(uuid.toString())
-            }.orEmpty()
-        } catch (_: SecurityException) {
-            emptyList()
+    private fun socketAttempts(advertised: List<UUID>): List<SocketAttempt> {
+        val ordered = ExistingSoundcoreProtocolAdapter.rfcommUuidOrder(advertised.map { it.toString() })
+        return ordered.flatMap { uuid ->
+            val parsed = UUID.fromString(uuid)
+            listOf(SocketAttempt(parsed, insecure = false), SocketAttempt(parsed, insecure = true))
         }
-        return (advertised + UUID.fromString(ExistingSoundcoreProtocolAdapter.A3954_FAKER_VENDOR_UUID) +
-            UUID.fromString(ExistingSoundcoreProtocolAdapter.STANDARD_SPP_UUID)).distinct()
     }
+
+    private data class SocketAttempt(val uuid: UUID, val insecure: Boolean)
 }
 
 class AndroidRfcommTransport(
     private val socket: BluetoothSocket,
+    override val serviceUuid: String,
 ) : SoundcoreTransport {
     private val incomingChannel = Channel<ByteArray>(capacity = Channel.UNLIMITED)
     override val incoming: Flow<ByteArray> = incomingChannel.receiveAsFlow()

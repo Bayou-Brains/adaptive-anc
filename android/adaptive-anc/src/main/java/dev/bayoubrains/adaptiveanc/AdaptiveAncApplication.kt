@@ -7,6 +7,7 @@ package dev.bayoubrains.adaptiveanc
 import android.app.Application
 import dev.bayoubrains.adaptiveanc.bluetooth.AndroidBluetoothConnector
 import dev.bayoubrains.adaptiveanc.bluetooth.BluetoothConnectionManager
+import dev.bayoubrains.adaptiveanc.bluetooth.ConnectionStatus
 import dev.bayoubrains.adaptiveanc.bluetooth.EarbudController
 import dev.bayoubrains.adaptiveanc.data.AndroidLogSink
 import dev.bayoubrains.adaptiveanc.data.DataStoreSettingsRepository
@@ -82,9 +83,25 @@ class AppContainer(application: Application) {
         }
         scope.launch {
             bluetooth.status.collect { status ->
-                diagnostics.log("bluetooth", status.toString())
+                diagnostics.info("bluetooth", connectionSummary(status))
             }
         }
+        scope.launch {
+            val bonded = runCatching { bluetooth.pairedDevices() }.getOrDefault(emptyList())
+            val target = bonded.firstOrNull { it.likelyLiberty4Pro }
+            if (target != null) {
+                diagnostics.info("bluetooth", "auto-connect ${target.name}")
+                bluetooth.connect(target)
+            }
+        }
+    }
+
+    private fun connectionSummary(status: ConnectionStatus): String = when (status) {
+        ConnectionStatus.Idle, ConnectionStatus.Disconnected -> "Disconnected"
+        ConnectionStatus.Connecting -> "Connecting..."
+        is ConnectionStatus.Connected -> "Connected (RFCOMM) ${status.serviceUuid}"
+        is ConnectionStatus.Reconnecting -> "Connecting... attempt ${status.attempt}"
+        is ConnectionStatus.Failed -> status.reason
     }
 
     private fun profileFile(application: Application) = File(application.filesDir, "profiles.json")

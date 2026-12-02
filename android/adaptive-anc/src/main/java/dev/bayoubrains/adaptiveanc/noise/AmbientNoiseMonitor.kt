@@ -32,7 +32,7 @@ data class MonitorConfig(
 )
 
 sealed interface MonitorEvent {
-    data class Level(val sample: NoiseSample, val peakDba: Double, val uncalibratedDba: Double) : MonitorEvent
+    data class Level(val sample: NoiseSample, val peakDbfs: Double, val uncalibratedDba: Double) : MonitorEvent
     data class Failed(val reason: String) : MonitorEvent
 }
 
@@ -71,18 +71,9 @@ class AmbientNoiseMonitor(
             }
             val now = clock.nowMs()
             if (now >= nextPublish) {
-                val uncalibrated = NoiseMath.dbUncalibrated(window.rms())
-                val estimated = if (uncalibrated.isFinite()) {
-                    NoiseMath.applyOffset(uncalibrated, config.calibrationOffsetDb)
-                } else {
-                    uncalibrated
-                }
-                val peakUncalibrated = NoiseMath.dbUncalibrated(window.peakAbs())
-                val peak = if (peakUncalibrated.isFinite()) {
-                    NoiseMath.applyOffset(peakUncalibrated, config.calibrationOffsetDb)
-                } else {
-                    peakUncalibrated
-                }
+                val rmsDbfs = NoiseMath.dbfs(window.rms())
+                val peakDbfs = NoiseMath.dbfs(window.peakAbs())
+                val estimated = NoiseMath.estimatedSplDba(rmsDbfs, config.calibrationOffsetDb)
                 if (estimated.isFinite()) {
                     emit(
                         MonitorEvent.Level(
@@ -92,8 +83,8 @@ class AmbientNoiseMonitor(
                                 clipped = clipped,
                                 calibrated = config.calibrated,
                             ),
-                            peakDba = peak,
-                            uncalibratedDba = uncalibrated,
+                            peakDbfs = peakDbfs,
+                            uncalibratedDba = NoiseMath.estimatedSplDba(rmsDbfs, 0.0),
                         ),
                     )
                 }

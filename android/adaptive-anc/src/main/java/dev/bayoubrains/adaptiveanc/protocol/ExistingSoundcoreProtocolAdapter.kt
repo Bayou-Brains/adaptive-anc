@@ -89,6 +89,17 @@ class ExistingSoundcoreProtocolAdapter {
         val STANDARD_SPP_UUID: String = "00001101-0000-1000-8000-00805f9b34fb"
         val A3954_FAKER_VENDOR_UUID: String = "0cf12d31-fac3-4553-bd80-d6832e7b3954"
 
+        /**
+         * Vendor UUIDs advertised by the device, then the A3954 faker UUID, then
+         * standard SPP. The connector tries a secure socket and then an insecure
+         * socket for each entry.
+         */
+        fun rfcommUuidOrder(advertised: List<String>): List<String> {
+            val vendor = advertised.filter { isVendorRfcommUuid(it) }
+            val known = listOf(A3954_FAKER_VENDOR_UUID, STANDARD_SPP_UUID)
+            return (vendor + known).distinctBy { it.lowercase() }
+        }
+
         /** Vendor UUID mask from `lib/src/devices/soundcore.rs`: last 20 bits vary. */
         fun isVendorRfcommUuid(uuid: String): Boolean {
             val normalized = uuid.lowercase()
@@ -101,6 +112,12 @@ class ExistingSoundcoreProtocolAdapter {
             return folded.contains("liberty 4 pro") ||
                 folded.contains("liberty4pro") ||
                 folded.contains("a3954")
+        }
+
+        /** Dashboard list: Liberty 4 Pro, or any bonded device whose name contains Soundcore. */
+        fun matchesSoundcoreName(name: String?): Boolean {
+            if (name.isNullOrBlank()) return false
+            return looksLikeLiberty4ProName(name) || name.lowercase().contains("soundcore")
         }
 
         val REQUEST_STATE_GOLDEN = byteArrayOf(

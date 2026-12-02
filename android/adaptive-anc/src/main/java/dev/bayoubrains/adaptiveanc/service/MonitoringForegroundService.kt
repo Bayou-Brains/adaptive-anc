@@ -170,5 +170,9 @@ class MonitoringForegroundService : Service() {
             // API 26+ uses startForegroundService. API 25 uses startService.
             ContextCompat.startForegroundService(context, intent)
         }
+
+        fun stop(context: Context) {
+            context.stopService(Intent(context, MonitoringForegroundService::class.java))
+        }
     }
 }

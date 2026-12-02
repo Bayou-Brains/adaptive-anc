@@ -15,6 +15,16 @@ object NoiseMath {
     const val FULL_SCALE = 32768.0
     const val CLIP_THRESHOLD = 32760
 
+    /** Smallest amplitude reported as dBFS. 1e-5 is -100 dBFS. */
+    const val DBFS_FLOOR = 1e-5
+
+    /**
+     * Added to A-weighted dBFS to estimate SPL. A quiet room near -55 dBFS
+     * then reads about 39 dBA, and loud speech near -20 dBFS reads about 74 dBA.
+     * This is not a calibration of the phone.
+     */
+    const val PHONE_MIC_REFERENCE_DB = 94.0
+
     fun rms(samples: DoubleArray): Double {
         if (samples.isEmpty()) return 0.0
         var sum = 0.0
@@ -22,14 +32,37 @@ object NoiseMath {
         return sqrt(sum / samples.size)
     }
 
-    /** 20 log10(rms). Returns negative infinity for silence. */
-    fun dbUncalibrated(rms: Double): Double {
-        if (rms <= 0.0) return Double.NEGATIVE_INFINITY
-        return 20.0 * log10(rms)
+    /** 20 log10(amplitude), clamped to [-100, 0]. Silence and denormals stay at -100. */
+    fun dbfs(amplitude: Double): Double {
+        val safe = if (amplitude.isFinite()) amplitude.coerceAtLeast(DBFS_FLOOR) else DBFS_FLOOR
+        return (20.0 * log10(safe)).coerceIn(-100.0, 0.0)
     }
 
+    /** Estimated SPL. [dbfsValue] plus 94 dB plus the user's offset, clamped to [0, 130]. */
+    fun estimatedSplDba(dbfsValue: Double, calibrationOffsetDb: Double): Double {
+        val sum = dbfsValue + PHONE_MIC_REFERENCE_DB + calibrationOffsetDb
+        return (if (sum.isFinite()) sum else 0.0).coerceIn(0.0, 130.0)
+    }
+
+    fun levelsFromUnitSamples(samples: DoubleArray, calibrationOffsetDb: Double = 0.0): SplReading {
+        val rmsDbfs = dbfs(rms(samples))
+        var peak = 0.0
+        for (sample in samples) {
+            val magnitude = kotlin.math.abs(sample)
+            if (magnitude > peak) peak = magnitude
+        }
+        return SplReading(
+            estimatedDba = estimatedSplDba(rmsDbfs, calibrationOffsetDb),
+            peakDbfs = dbfs(peak),
+            rmsDbfs = rmsDbfs,
+        )
+    }
+
+    /** @deprecated raw dB without the 94 dB reference. Prefer [dbfs]. */
+    fun dbUncalibrated(rms: Double): Double = dbfs(rms)
+
     fun estimatedDba(rms: Double, calibrationOffsetDb: Double): Double =
-        dbUncalibrated(rms) + calibrationOffsetDb
+        estimatedSplDba(dbfs(rms), calibrationOffsetDb)
 
     /**
      * Offset that makes the app's current uncalibrated level match an external
@@ -54,6 +87,12 @@ object NoiseMath {
 
     fun isClipped(sample: Short): Boolean = kotlin.math.abs(sample.toInt()) >= CLIP_THRESHOLD
 }
+
+data class SplReading(
+    val estimatedDba: Double,
+    val peakDbfs: Double,
+    val rmsDbfs: Double,
+)
 
 class RollingLevel(
     sampleRate: Int,

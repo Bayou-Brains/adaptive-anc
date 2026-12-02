@@ -10,6 +10,7 @@ package dev.bayoubrains.adaptiveanc.noise
 
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.pow
 import kotlin.math.sin
 
 class AWeightingFilter private constructor(
@@ -23,6 +24,10 @@ class AWeightingFilter private constructor(
         var value = sample
         for (section in sections) {
             value = section.process(value)
+            if (!value.isFinite()) {
+                reset()
+                return 0.0
+            }
         }
         return value
     }
@@ -71,7 +76,11 @@ class AWeightingFilter private constructor(
             )
             val gain = magnitudeAt(sections, sampleRate, 1000.0)
             val scale = if (gain == 0.0) 1.0 else 1.0 / gain
-            sections[0] = sections[0].scaled(scale)
+            // Spread the 1 kHz normalization across sections so no coefficient is huge.
+            val each = scale.pow(1.0 / sections.size)
+            for (index in sections.indices) {
+                sections[index] = sections[index].scaled(each)
+            }
             return AWeightingFilter(sections.map { it.toBiquad() }.toTypedArray())
         }
 

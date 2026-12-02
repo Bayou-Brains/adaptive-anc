@@ -143,6 +143,11 @@ class EarbudController(
         waiters[command] = deferred
         writeInFlight = true
         try {
+            if (command == ExistingSoundcoreProtocolAdapter.REQUEST_STATE ||
+                command == ExistingSoundcoreProtocolAdapter.SET_SOUND_MODE
+            ) {
+                trace("TX ${command} ${bytes.toHex()}")
+            }
             try {
                 link.write(bytes)
             } catch (_: Exception) {
@@ -160,7 +165,15 @@ class EarbudController(
     }
 
     private fun handle(packet: dev.bayoubrains.adaptiveanc.protocol.InboundPacket) {
-        trace("RX ${packet.command}")
+        val soundSummary = if (
+            packet.command == ExistingSoundcoreProtocolAdapter.SOUND_MODE_NOTIFY ||
+            packet.command == ExistingSoundcoreProtocolAdapter.SET_SOUND_MODE
+        ) {
+            " body=${packet.body.take(4).toByteArray().toHex()}"
+        } else {
+            ""
+        }
+        trace("RX ${packet.command} len=${packet.body.size}$soundSummary")
         val parsed = protocol.parseInbound(packet)
         when (parsed) {
             is ParsedInbound.State -> {
@@ -203,3 +216,5 @@ class EarbudController(
         soundMode = null,
     )
 }
+
+private fun ByteArray.toHex(): String = joinToString(" ") { "%02X".format(it.toInt() and 0xFF) }
