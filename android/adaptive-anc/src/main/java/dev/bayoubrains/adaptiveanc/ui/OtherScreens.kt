@@ -48,7 +48,9 @@ import dev.bayoubrains.adaptiveanc.engine.NoiseSample
 import dev.bayoubrains.adaptiveanc.engine.OverrideBehavior
 import dev.bayoubrains.adaptiveanc.engine.ProgressiveBand
 import dev.bayoubrains.adaptiveanc.engine.QuietEnvironmentMode
+import dev.bayoubrains.adaptiveanc.data.DiagnosticsLog
 import dev.bayoubrains.adaptiveanc.engine.defaultProgressiveBands
+import dev.bayoubrains.adaptiveanc.noise.MicSourcePreference
 import dev.bayoubrains.adaptiveanc.noise.NoiseCalibrationManager
 import dev.bayoubrains.adaptiveanc.protocol.DesiredMode
 import kotlinx.coroutines.flow.SharingStarted
@@ -223,13 +225,23 @@ fun CalibrationScreen(viewModel: RepoViewModel = viewModel()) {
 
 @Composable
 fun DiagnosticsScreen(viewModel: RepoViewModel = viewModel()) {
+    val clipboard = LocalClipboardManager.current
     val events by viewModel.diagnostics.collectAsState()
-    Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
-        Text("Command outcomes and confirmed mode. Serial numbers and raw packets are not logged.")
-        OutlinedButton(onClick = { viewModel.container.diagnostics.clear() }) { Text("Clear") }
-        LazyColumn {
-            items(events) { event ->
-                Text("${event.category}: ${event.message}", style = MaterialTheme.typography.bodySmall)
+    val newestFirst = events.asReversed()
+    Column(modifier = Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("App logs for Liberty 4 Pro (A3954). Newest first. The same lines go to adb logcat -s AdaptiveANC. Serial numbers, raw audio, and packet bodies are not stored.")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = {
+                clipboard.setText(AnnotatedString(viewModel.container.diagnostics.exportText()))
+            }) { Text("Copy logs") }
+            OutlinedButton(onClick = { viewModel.container.diagnostics.clear() }) { Text("Clear") }
+        }
+        LazyColumn(modifier = Modifier.fillMaxSize()) {
+            items(newestFirst) { event ->
+                Text(
+                    "${DiagnosticsLog.timestamp(event.epochMs)} ${event.level} ${event.category} ${event.message}",
+                    style = MaterialTheme.typography.bodySmall,
+                )
             }
         }
     }
@@ -292,6 +304,15 @@ fun SettingsScreen(viewModel: RepoViewModel = viewModel()) {
             valueRange = 0f..300_000f,
         )
         Text("Stale microphone window ${config.staleAfterMs / 1000} s")
+        Text("Microphone source: ${audioSourceLabel(settings.audioSource)}")
+        Text("Auto skips Unprocessed unless this phone reports support, then falls back if the input stays silent.", style = MaterialTheme.typography.bodySmall)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MicSourcePreference.entries.forEach { choice ->
+                OutlinedButton(onClick = { viewModel.update { it.copy(audioSource = choice) } }) {
+                    Text(audioSourceLabel(choice))
+                }
+            }
+        }
         Text("Adaptive ANC for Soundcore Liberty 4 Pro (A3954) runs on this Android phone. It does not use a cloud service, account, or analytics. There is no iOS version.")
     }
 }
@@ -413,6 +434,13 @@ fun SimulationScreen() {
         }) { Text("Step 3 s") }
         Text(status)
     }
+}
+
+private fun audioSourceLabel(preference: MicSourcePreference): String = when (preference) {
+    MicSourcePreference.AUTO -> "Auto"
+    MicSourcePreference.MIC -> "Standard mic"
+    MicSourcePreference.VOICE_RECOGNITION -> "Voice recognition"
+    MicSourcePreference.UNPROCESSED -> "Unprocessed"
 }
 
 private fun DesiredMode?.label(): String = when (this) {

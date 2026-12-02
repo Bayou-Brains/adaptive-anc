@@ -101,6 +101,14 @@ class DashboardViewModel(app: Application) : AndroidViewModel(app) {
 
     fun pause() = container.session.pauseAutomation()
     fun resume() = container.session.resumeAutomation()
+
+    fun notePermissions(granted: Boolean, missing: List<String>) {
+        if (granted) {
+            container.diagnostics.info("permission", "Start monitoring tapped. Required permissions are granted.")
+        } else {
+            container.diagnostics.warn("permission", "Start monitoring blocked. Missing ${missing.joinToString()}.")
+        }
+    }
 }
 
 @OptIn(ExperimentalPermissionsApi::class)
@@ -191,8 +199,13 @@ fun DashboardScreen(viewModel: DashboardViewModel = viewModel()) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = {
                 if (permissions.allPermissionsGranted) {
+                    viewModel.notePermissions(granted = true, missing = emptyList())
                     MonitoringForegroundService.start(context)
                 } else {
+                    viewModel.notePermissions(
+                        granted = false,
+                        missing = permissions.revokedPermissions.map { it.permission },
+                    )
                     permissions.launchMultiplePermissionRequest()
                 }
             }) { Text(if (session.running) "Monitoring" else "Start monitoring") }

@@ -16,6 +16,7 @@ import dev.bayoubrains.adaptiveanc.engine.AdaptiveAncEngine
 import dev.bayoubrains.adaptiveanc.engine.EngineStatus
 import dev.bayoubrains.adaptiveanc.engine.MonotonicClock
 import dev.bayoubrains.adaptiveanc.noise.AmbientNoiseMonitor
+import dev.bayoubrains.adaptiveanc.noise.LogLine
 import dev.bayoubrains.adaptiveanc.noise.MonitorConfig
 import dev.bayoubrains.adaptiveanc.noise.MonitorEvent
 import dev.bayoubrains.adaptiveanc.noise.PhoneMicrophone
@@ -58,6 +59,9 @@ class MonitoringSession(
 
     private var job: Job? = null
     private var lastHistoryMs = 0L
+    private var lastHeartbeatMs = 0L
+    private var loggedFirstLevel = false
+    private var lastDecision = ""
 
     fun start() {
         if (job?.isActive == true) return
@@ -69,7 +73,7 @@ class MonitoringSession(
         job?.cancel()
         job = null
         uiState.value = uiState.value.copy(running = false, status = "Stopped", failure = null)
-        diagnostics.log("monitor", "Monitoring stopped")
+        diagnostics.info("monitor", "Monitoring stopped")
     }
 
     fun pauseAutomation() {
@@ -118,21 +122,38 @@ class MonitoringSession(
                 continue
             }
             val prefs = settings.current()
+            loggedFirstLevel = false
+            val openedWith = prefs.audioSource
             val source = try {
-                PhoneMicrophone(context)
+                PhoneMicrophone.open(
+                    context = context,
+                    preference = openedWith,
+                    onStatus = { status ->
+                        uiState.value = uiState.value.copy(
+                            running = true,
+                            status = status,
+                            failure = null,
+                        )
+                    },
+                    log = ::mirrorMicLog,
+                )
             } catch (error: Exception) {
                 uiState.value = uiState.value.copy(
                     running = true,
                     failure = error.message ?: "Microphone unavailable",
                     status = "Microphone unavailable",
                 )
-                diagnostics.log("mic", error.message ?: "Microphone unavailable")
+                diagnostics.error("mic", error.message ?: "Microphone unavailable")
                 engine.evaluate(null, clock.nowMs(), earbuds.confirmedMode()?.desiredOrNull(), prefs.config)
                 delay(1_000)
                 continue
             }
-            uiState.value = uiState.value.copy(microphone = source.sourceLabel, failure = null)
-            diagnostics.log("mic", "Opened ${source.sourceLabel}")
+            uiState.value = uiState.value.copy(
+                microphone = source.sourceLabel,
+                failure = null,
+                status = "Receiving ${source.sourceLabel}",
+            )
+            diagnostics.info("mic", "Opened ${source.sourceLabel}")
             try {
                 monitor.levels(
                     source,
@@ -154,13 +175,23 @@ class MonitoringSession(
                             engine.evaluate(null, clock.nowMs(), earbuds.confirmedMode()?.desiredOrNull(), config)
                             throw MicFailed()
                         }
-                        is MonitorEvent.Level -> onLevel(event)
+                        is MonitorEvent.Level -> {
+                            val currentPreference = settings.current().audioSource
+                            if (currentPreference != openedWith) {
+                                diagnostics.info("mic", "Audio source preference changed to $currentPreference. Reopening.")
+                                source.release()
+                                throw ReopenMicrophone()
+                            }
+                            onLevel(event)
+                        }
                     }
                 }
             } catch (_: CallInterrupted) {
                 suspendFor("Paused during a call. Monitoring resumes when the call ends.")
             } catch (_: MicFailed) {
                 delay(1_000)
+            } catch (_: ReopenMicrophone) {
+                uiState.value = uiState.value.copy(status = "Restarting microphone", failure = null)
             }
         }
         uiState.value = uiState.value.copy(running = false, status = "Stopped")
@@ -190,7 +221,29 @@ class MonitoringSession(
                 engine.noteApplied(decision.target, clock.nowMs(), prefs.config.progressiveBands)
             }
         } else if (decision.status == EngineStatus.SUSPENDED_MIC) {
-            diagnostics.log("engine", decision.reason)
+            diagnostics.warn("engine", decision.reason)
+        }
+        val decisionLine = "${decision.status}: ${decision.reason}"
+        if (decisionLine != lastDecision) {
+            lastDecision = decisionLine
+            diagnostics.info("engine", decisionLine)
+        }
+        if (!loggedFirstLevel) {
+            loggedFirstLevel = true
+            diagnostics.info(
+                "mic",
+                "first level est ${formatDba(event.sample.estimatedDba)} dBA " +
+                    "peak ${formatDba(event.peakDba)} uncal ${"%.1f".format(event.uncalibratedDba)}",
+            )
+        }
+        val nowEpoch = System.currentTimeMillis()
+        if (nowEpoch - lastHeartbeatMs >= 5_000) {
+            lastHeartbeatMs = nowEpoch
+            diagnostics.debug(
+                "mic",
+                "heartbeat est ${formatDba(event.sample.estimatedDba)} dBA peak ${formatDba(event.peakDba)} " +
+                    "mode ${earbuds.confirmedMode()?.displayLabel() ?: "—"}",
+            )
         }
         val modeLabel = earbuds.confirmedMode()?.displayLabel() ?: "—"
         uiState.value = uiState.value.copy(
@@ -203,7 +256,6 @@ class MonitoringSession(
             status = decision.reason,
             failure = null,
         )
-        val nowEpoch = System.currentTimeMillis()
         if (nowEpoch - lastHistoryMs >= 2_000 && event.sample.estimatedDba.isFinite()) {
             lastHistoryMs = nowEpoch
             history.record(
@@ -223,8 +275,18 @@ class MonitoringSession(
         diagnostics.log("monitor", reason)
     }
 
+    private fun mirrorMicLog(line: LogLine) {
+        when (line) {
+            is LogLine.Debug -> diagnostics.debug("mic", line.message)
+            is LogLine.Info -> diagnostics.info("mic", line.message)
+            is LogLine.Warn -> diagnostics.warn("mic", line.message)
+            is LogLine.Error -> diagnostics.error("mic", line.message)
+        }
+    }
+
     private class CallInterrupted : RuntimeException()
     private class MicFailed : RuntimeException()
+    private class ReopenMicrophone : RuntimeException()
 }
 
 private fun label(mode: DesiredMode): String = when (mode) {

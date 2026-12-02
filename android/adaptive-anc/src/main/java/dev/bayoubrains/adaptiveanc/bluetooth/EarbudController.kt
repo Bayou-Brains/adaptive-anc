@@ -52,6 +52,7 @@ class EarbudController(
     private val protocol: ExistingSoundcoreProtocolAdapter = ExistingSoundcoreProtocolAdapter(),
     private val queue: BluetoothCommandQueue = BluetoothCommandQueue(),
     private val ackTimeoutMs: Long = 1_500,
+    private val trace: (String) -> Unit = {},
 ) {
     private val snapshotState = MutableStateFlow<A3954Snapshot?>(null)
     val snapshot: StateFlow<A3954Snapshot?> = snapshotState.asStateFlow()
@@ -92,8 +93,10 @@ class EarbudController(
             val preserved = snapshotState.value?.soundMode
             val mode = A3954SoundMode.fromDesired(desired, preserved)
             if (!force && preserved != null && preserved.sameSelection(mode)) {
+                trace("TX suppressed duplicate ${mode.displayLabel()}")
                 return@submit CommandOutcome.SUPPRESSED_DUPLICATE
             }
+            trace("TX set ${mode.displayLabel()}")
             val link = transport
             if (link == null || !link.connected.value) return@submit CommandOutcome.DISCONNECTED
             val bytes = protocol.setSoundMode(mode)
@@ -106,8 +109,10 @@ class EarbudController(
                 CommandOutcome.CONFIRMED -> {
                     val confirmed = snapshotState.value?.soundMode
                     if (confirmed != null && confirmed.sameSelection(mode)) {
+                        trace("RX confirmed ${confirmed.displayLabel()}")
                         CommandOutcome.CONFIRMED
                     } else if (confirmed != null) {
+                        trace("RX state differs: ${confirmed.displayLabel()}")
                         manualState.tryEmit(ManualChange(confirmed))
                         CommandOutcome.NOT_CONFIRMED
                     } else {
@@ -155,6 +160,7 @@ class EarbudController(
     }
 
     private fun handle(packet: dev.bayoubrains.adaptiveanc.protocol.InboundPacket) {
+        trace("RX ${packet.command}")
         val parsed = protocol.parseInbound(packet)
         when (parsed) {
             is ParsedInbound.State -> {

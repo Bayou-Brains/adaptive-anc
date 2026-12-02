@@ -8,6 +8,7 @@ import android.app.Application
 import dev.bayoubrains.adaptiveanc.bluetooth.AndroidBluetoothConnector
 import dev.bayoubrains.adaptiveanc.bluetooth.BluetoothConnectionManager
 import dev.bayoubrains.adaptiveanc.bluetooth.EarbudController
+import dev.bayoubrains.adaptiveanc.data.AndroidLogSink
 import dev.bayoubrains.adaptiveanc.data.DataStoreSettingsRepository
 import dev.bayoubrains.adaptiveanc.data.DiagnosticsLog
 import dev.bayoubrains.adaptiveanc.data.ProfileRepository
@@ -34,7 +35,7 @@ class AdaptiveAncApplication : Application() {
 class AppContainer(application: Application) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val clock = SystemMonotonicClock()
-    val diagnostics = DiagnosticsLog(clock)
+    val diagnostics = DiagnosticsLog(clock, sink = AndroidLogSink())
     val settings = DataStoreSettingsRepository(application)
     val profiles = ProfileRepository(
         loadText = { profileFile(application).takeIf { it.exists() }?.readText() },
@@ -42,10 +43,12 @@ class AppContainer(application: Application) {
     )
     val history = RoomNoiseHistoryRepository(application)
     val bluetooth = BluetoothConnectionManager(
-        connector = AndroidBluetoothConnector(application),
+        connector = AndroidBluetoothConnector(application) { message ->
+            diagnostics.debug("bluetooth", message)
+        },
         scope = scope,
     )
-    val earbuds = EarbudController()
+    val earbuds = EarbudController(trace = { message -> diagnostics.debug("bt", message) })
     val engine = AdaptiveAncEngine(clock)
     val session = MonitoringSession(
         context = application,

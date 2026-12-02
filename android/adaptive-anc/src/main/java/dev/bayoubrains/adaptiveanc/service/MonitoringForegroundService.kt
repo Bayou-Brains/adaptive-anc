@@ -41,6 +41,7 @@ class MonitoringForegroundService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        container().diagnostics.info("service", "onStartCommand action=${intent?.action ?: "start"}")
         when (intent?.action) {
             ACTION_STOP -> {
                 stopEverything()
@@ -57,6 +58,7 @@ class MonitoringForegroundService : Service() {
         createChannel()
         val starting = buildNotification("Starting", "Estimated level pending", "—")
         startInForeground(starting)
+        container().diagnostics.info("service", "Foreground microphone service is up")
         val session = container().session
         session.start()
         updates?.cancel()
@@ -128,6 +130,7 @@ class MonitoringForegroundService : Service() {
     }
 
     private fun stopEverything() {
+        container().diagnostics.info("service", "Stopping foreground monitoring")
         container().session.stop()
         updates?.cancel()
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)

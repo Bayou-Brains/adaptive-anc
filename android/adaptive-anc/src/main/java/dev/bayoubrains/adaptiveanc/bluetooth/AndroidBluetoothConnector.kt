@@ -29,6 +29,7 @@ import java.util.UUID
  */
 class AndroidBluetoothConnector(
     context: Context,
+    private val trace: (String) -> Unit = {},
 ) : BluetoothConnector {
     private val adapter: BluetoothAdapter? =
         (context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
@@ -40,7 +41,7 @@ class AndroidBluetoothConnector(
         } catch (_: SecurityException) {
             emptySet()
         }
-        bonded.map { device ->
+        val devices = bonded.map { device ->
             val name = device.name ?: device.address
             PairedDevice(
                 name = name,
@@ -48,24 +49,31 @@ class AndroidBluetoothConnector(
                 likelyLiberty4Pro = ExistingSoundcoreProtocolAdapter.looksLikeLiberty4ProName(name),
             )
         }.sortedByDescending { it.likelyLiberty4Pro }
+        trace("paired scan: ${devices.size} devices, ${devices.count { it.likelyLiberty4Pro }} named like Liberty 4 Pro")
+        devices
     }
 
     @SuppressLint("MissingPermission")
     override suspend fun connect(device: PairedDevice): SoundcoreTransport = withContext(Dispatchers.IO) {
+        trace("connect ${device.name}")
         val remote = adapter?.getRemoteDevice(device.address)
             ?: throw IOException("Bluetooth is off")
         var last: Exception? = null
         for (uuid in candidateUuids(remote)) {
+            trace("RFCOMM try $uuid")
             val socket = try {
                 remote.createRfcommSocketToServiceRecord(uuid)
             } catch (error: SecurityException) {
+                trace("RFCOMM permission missing")
                 throw IOException("Bluetooth connect permission is missing", error)
             }
             try {
                 adapter?.cancelDiscovery()
                 socket.connect()
+                trace("RFCOMM open $uuid")
                 return@withContext AndroidRfcommTransport(socket)
             } catch (error: Exception) {
+                trace("RFCOMM $uuid failed: ${error.javaClass.simpleName}")
                 last = error
                 runCatching { socket.close() }
             }

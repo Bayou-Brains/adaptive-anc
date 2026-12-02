@@ -13,6 +13,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dev.bayoubrains.adaptiveanc.engine.EngineConfig
+import dev.bayoubrains.adaptiveanc.noise.MicSourcePreference
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -29,6 +30,7 @@ data class AppSettings(
     val windowMs: Long = 1_000,
     val activeProfileId: String = "custom",
     val lastDeviceAddress: String? = null,
+    val audioSource: MicSourcePreference = MicSourcePreference.AUTO,
 )
 
 interface SettingsRepository {
@@ -55,6 +57,7 @@ class DataStoreSettingsRepository(
             prefs[KEY_INTERVAL] = next.measurementIntervalMs
             prefs[KEY_WINDOW] = next.windowMs
             prefs[KEY_PROFILE] = next.activeProfileId
+            prefs[KEY_AUDIO_SOURCE] = next.audioSource.name
             if (next.lastDeviceAddress == null) {
                 prefs.remove(KEY_DEVICE)
             } else {
@@ -79,6 +82,9 @@ class DataStoreSettingsRepository(
             windowMs = prefs[KEY_WINDOW] ?: 1_000L,
             activeProfileId = prefs[KEY_PROFILE] ?: "custom",
             lastDeviceAddress = prefs[KEY_DEVICE],
+            audioSource = prefs[KEY_AUDIO_SOURCE]?.let { name ->
+                MicSourcePreference.entries.firstOrNull { it.name == name }
+            } ?: MicSourcePreference.AUTO,
         )
     }
 
@@ -90,5 +96,6 @@ class DataStoreSettingsRepository(
         val KEY_WINDOW = longPreferencesKey("leq_window_ms")
         val KEY_PROFILE = stringPreferencesKey("active_profile")
         val KEY_DEVICE = stringPreferencesKey("last_device")
+        val KEY_AUDIO_SOURCE = stringPreferencesKey("audio_source")
     }
 }
