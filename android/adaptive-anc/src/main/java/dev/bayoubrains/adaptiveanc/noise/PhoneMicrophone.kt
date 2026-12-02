@@ -11,7 +11,6 @@ import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.MediaRecorder
-import android.os.Build
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.IOException
@@ -32,12 +31,11 @@ class PhoneMicrophone(
     override val sourceLabel: String = opened.label
 
     init {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            val builtin = audioManager.getDevices(AudioManager.GET_DEVICES_INPUTS)
-                .firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_MIC }
-            if (builtin != null) {
-                record.setPreferredDevice(builtin)
-            }
+        // getDevices / setPreferredDevice exist since API 23, so API 25 can pin the phone mic.
+        val builtin = audioManager.getDevices(AudioManager.GET_DEVICES_INPUTS)
+            .firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_MIC }
+        if (builtin != null) {
+            runCatching { record.setPreferredDevice(builtin) }
         }
         record.startRecording()
     }

@@ -12,14 +12,23 @@ android {
 
     defaultConfig {
         applicationId = "dev.bayoubrains.adaptiveanc"
-        minSdk = 26
+        // Android 7.1.2 (API 25). API 26 rejected the package on that release.
+        minSdk = 25
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.1.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
             useSupportLibrary = true
+        }
+    }
+
+    signingConfigs {
+        getByName("debug") {
+            // API 25 still accepts v1. v2 is required for Android 7+ verification.
+            enableV1Signing = true
+            enableV2Signing = true
         }
     }
 
@@ -39,6 +48,7 @@ android {
     }
 
     compileOptions {
+        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
@@ -60,6 +70,7 @@ android {
 }
 
 dependencies {
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.androidx.core)

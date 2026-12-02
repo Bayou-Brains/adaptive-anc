@@ -15,6 +15,8 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
 import dev.bayoubrains.adaptiveanc.AdaptiveAncApplication
 import dev.bayoubrains.adaptiveanc.MainActivity
 import dev.bayoubrains.adaptiveanc.R
@@ -73,20 +75,24 @@ class MonitoringForegroundService : Service() {
     }
 
     private fun startInForeground(notification: Notification) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            val both = ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or
+        // ServiceCompat drops the type on API 25–28. Types exist from API 29.
+        val type = when {
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.R ->
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ->
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
-            try {
-                startForeground(NOTIFICATION_ID, notification, both)
-            } catch (_: Exception) {
-                startForeground(
-                    NOTIFICATION_ID,
-                    notification,
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE,
-                )
+            else -> 0
+        }
+        try {
+            ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, type)
+        } catch (_: Exception) {
+            val fallback = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+            } else {
+                0
             }
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
+            ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, fallback)
         }
     }
 
@@ -124,7 +130,7 @@ class MonitoringForegroundService : Service() {
     private fun stopEverything() {
         container().session.stop()
         updates?.cancel()
-        stopForeground(STOP_FOREGROUND_REMOVE)
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
 
@@ -158,7 +164,8 @@ class MonitoringForegroundService : Service() {
 
         fun start(context: Context) {
             val intent = Intent(context, MonitoringForegroundService::class.java)
-            androidx.core.content.ContextCompat.startForegroundService(context, intent)
+            // API 26+ uses startForegroundService. API 25 uses startService.
+            ContextCompat.startForegroundService(context, intent)
         }
     }
 }

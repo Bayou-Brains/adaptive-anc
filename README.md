@@ -40,7 +40,7 @@ GitHub Actions workflow **Adaptive ANC** (`.github/workflows/adaptive-anc.yml`) 
 
 On a version tag `v*`, that same workflow attaches both `adaptive-anc-debug.apk` and `adaptive-anc-<tag>-debug.apk` to a GitHub Release. The stable name is what [the direct download](https://github.com/Bayou-Brains/adaptive-anc/releases/latest/download/adaptive-anc-debug.apk) uses. Debug APKs are not signed with a release key. Do not commit a keystore.
 
-Package id: `dev.bayoubrains.adaptiveanc` (`dev.bayoubrains.adaptiveanc.debug` for debug builds).
+Package id: `dev.bayoubrains.adaptiveanc` (`dev.bayoubrains.adaptiveanc.debug` for debug builds). The phone must be **Android 7.1.2 (API 25) or newer**. Android 7.1.2 rejects an APK whose `minSdk` is 26 with "There was a problem parsing the package."
 
 Pair the Liberty 4 Pro in Android Bluetooth settings, install the APK, grant microphone, Bluetooth, and notification permission, then choose the earbuds in the app. The dashboard must show serial prefix `3954` before you trust the connection.
 
