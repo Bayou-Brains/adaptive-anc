@@ -1,0 +1,82 @@
+name: Adaptive ANC
+
+on:
+  push:
+    tags:
+      - "v*"
+    branches:
+      - "**"
+    paths:
+      - android/adaptive-anc/**
+      - android/settings.gradle
+      - android/gradle/libs.versions.toml
+      - android/build.gradle.kts
+      - android/gradle/wrapper/**
+      - .github/workflows/adaptive-anc.yml
+  pull_request:
+    paths:
+      - android/adaptive-anc/**
+      - android/settings.gradle
+      - android/gradle/libs.versions.toml
+      - android/build.gradle.kts
+      - android/gradle/wrapper/**
+      - .github/workflows/adaptive-anc.yml
+
+permissions:
+  contents: write
+
+jobs:
+  test-and-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@be666c2fcd27ec809703dec50e508c2fdc7f6654 # v5.2.0
+        with:
+          distribution: temurin
+          java-version: 21
+
+      # ubuntu-latest does not put sdkmanager on PATH. The upstream "test android"
+      # workflow never calls it; it only points NDK variables at a preinstalled SDK.
+      # setup-android downloads cmdline-tools, accepts licenses, and exports ANDROID_HOME.
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+
+      - name: Install SDK packages
+        run: |
+          command -v sdkmanager
+          sdkmanager --install "platforms;android-37.2" "build-tools;37.0.0"
+
+      - name: Unit tests and debug APK
+        working-directory: android
+        run: ./gradlew :adaptive-anc:testDebugUnitTest :adaptive-anc:assembleDebug --stacktrace
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: adaptive-anc-debug-apk
+          path: android/adaptive-anc/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+
+      - name: Name the release APK
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          apk="$(find android/adaptive-anc/build/outputs/apk/debug -name '*.apk' -print -quit)"
+          test -n "$apk"
+          # Stable asset name so /releases/latest/download/adaptive-anc-debug.apk keeps working.
+          cp "$apk" adaptive-anc-debug.apk
+          cp "$apk" "adaptive-anc-${GITHUB_REF_NAME}-debug.apk"
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@a06a81a03ee405af7f2048a818ed3f03bbf83c7b # v2.5.0
+        with:
+          files: |
+            adaptive-anc-debug.apk
+            adaptive-anc-${{ github.ref_name }}-debug.apk
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

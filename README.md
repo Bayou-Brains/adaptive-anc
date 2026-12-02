@@ -1,105 +1,78 @@
-## About
+# Adaptive ANC for Soundcore Liberty 4 Pro (A3954)
 
-OpenSCQ30 is free software for controlling settings for Soundcore headphones and earbuds. It was originally intended for the Soundcore Life Q30, after which the project was named, but a range of devices are now supported.
+Android app that estimates room noise with the phone microphone and switches a **Soundcore Liberty 4 Pro (model A3954)** between ANC, transparency, and normal mode. It runs on the phone. There is no account, cloud service, subscription, analytics, or firmware change.
 
-### Supported Platforms
+## Download APK
 
-[x] Windows - Ready  
-[x] Linux - Ready  
-[x] Android - Ready  
-[ ] MacOS - Beta
+**[Download the latest debug APK](https://github.com/Bayou-Brains/adaptive-anc/releases/latest/download/adaptive-anc-debug.apk)**
 
-### Supported Devices
+[All releases](https://github.com/Bayou-Brains/adaptive-anc/releases/latest)
 
-If there's a device not in this list that you want to see supported, check if there's an issue for it, and give the issue for it a 👍 so that I can sort by reactions and prioritize. Otherwise, please open an issue to request support for the device.
+Each tagged release includes `adaptive-anc-debug.apk`, so that direct link always points at the newest release. The same build is also attached as `adaptive-anc-<tag>-debug.apk`. These are debug builds, not signed with a release key. The app is **not certified hearing protection**. Uncalibrated readings are **estimated dBA**, and it **cannot reliably react to sudden impulse noises**.
 
-| Model  | Name                         |
-| ------ | ---------------------------- |
-| A3004  | Soundcore Q20I               |
-| A3005  | Soundcore Q11i               |
-| A3027  | Soundcore Life Q35           |
-| A3028  | Soundcore Q30 / Life Q30     |
-| A3029  | Soundcore Life Tune          |
-| A3030  | Soundcore Life Tune Pro      |
-| A3031  | Soundcore Vortex             |
-| A3033  | Soundcore Life 2 Neo         |
-| A3035  | Soundcore Space One          |
-| A3040  | Soundcore Space Q45          |
-| A3062  | Soundcore Space One Pro      |
-| A3116  | Soundcore Motion+            |
-| A3330  | Soundcore C30i               |
-| A3388  | Soundcore AeroClip           |
-| A3876  | Soundcore V20i               |
-| A3909  | Soundcore Liberty 2 Pro      |
-| A3926  | Soundcore Life Dot 2S        |
-| A3930  | Soundcore Liberty 2 Pro+     |
-| A3931  | Soundcore Life Dot 2 NC      |
-| A3933  | Soundcore Life Note 3        |
-| A3935  | Soundcore Life A2 NC         |
-| A3936  | Soundcore Space A40          |
-| A3939  | Soundcore Life P3            |
-| A3944  | Soundcore Life P2 Mini       |
-| A3945  | Soundcore Life Note 3S       |
-| A3947  | Soundcore Liberty 4 NC       |
-| A3948  | Soundcore A20i               |
-| A3949  | Soundcore P20i / P25i / R50i |
-| A3951  | Soundcore Liberty Air 2 Pro  |
-| A3952  | Soundcore Liberty 3 Pro      |
-| A3953  | Soundcore Liberty 4          |
-| A3954  | Soundcore Liberty 4 Pro      |
-| A3955  | Soundcore P40i               |
-| A3957  | Soundcore Liberty 5          |
-| A3959  | Soundcore P30i / R50i NC     |
-| A3968  | Soundcore Sport X20          |
-| D1101  | Soundcore C50i               |
-| D1202  | Soundcore P31i               |
-| D1202C | Soundcore R60i NC            |
-| D1301  | Soundcore Sleep A30          |
-| D1402  | Soundcore Space 2            |
+This repository is a fork of [Oppzippy/OpenSCQ30](https://github.com/Oppzippy/OpenSCQ30). The product here is the Adaptive ANC app in `android/adaptive-anc`. The inherited OpenSCQ30 sources stay in the tree because the Liberty 4 Pro packet layout is defined there. They are not a second product and this README is not a catalog of other Soundcore models.
 
-## Installing
+The app is **not certified hearing protection**. Uncalibrated readings are **estimated dBA**. It **cannot reliably react to sudden impulse noises** (claps, crashes, bangs). ANC levels 6–10 are earbud steps, not a measured reduction in decibels. Behavior on a physical pair of earbuds has not been verified in this workspace. See [HARDWARE_TESTING.md](HARDWARE_TESTING.md).
 
-See [GitHub Releases](https://github.com/Oppzippy/OpenSCQ30/releases). All files are signed with [my GPG key](https://kylescheuing.com/publickey.txt).
+## What it does
 
-[![Flathub](https://img.shields.io/flathub/v/com.oppzippy.OpenSCQ30)](https://flathub.org/apps/com.oppzippy.OpenSCQ30)
-[![IzzyOnDroid](https://img.shields.io/endpoint?url=https://apt.izzysoft.de/fdroid/api/v1/shield/com.oppzippy.openscq30)](https://apt.izzysoft.de/fdroid/index/apk/com.oppzippy.openscq30)
+- Lists paired phones' Bluetooth devices whose names look like Liberty 4 Pro or A3954, then checks that the serial number starts with `3954`.
+- Reads sound mode and left, right, and case battery. Sets ANC levels 6–10, transparency levels 1–5, and normal mode over Classic Bluetooth RFCOMM.
+- Confirms a write from the earbud state when the device answers. Treats a mode change it did not request (earbud, case, or the official Soundcore app) as a manual override.
+- Measures estimated dBA with the phone microphone (A-weighted level, calibration offset, clipping and stale-reading detection). Raw audio is not stored or sent anywhere.
+- Switches modes with hysteresis, activation and deactivation delays, and an optional progressive map from estimated level to an earbud step.
+- Keeps monitoring in a foreground notification (pause automation, maximum ANC, stop). Recording starts only after you tap Start in the open app. It does not resume after reboot.
+- Profiles (Office, Restaurant, Sporting event, Travel, Quiet room, Custom) with JSON import and export, a noise history of estimated levels, diagnostics, and a simulation screen that does not open Bluetooth.
 
-[![Packaging status](https://repology.org/badge/vertical-allrepos/openscq30.svg)](https://repology.org/project/openscq30/versions)
+## How it works
 
-## Mirrors
+The phone microphone produces an estimated level. `AdaptiveAncEngine` decides whether the Liberty 4 Pro should be in ANC, transparency, or normal, and at which step. `EarbudController` sends only A3954 commands taken from OpenSCQ30: state read `01 01`, sound-mode write `06 81`, and inbound updates `06 01`, `01 03`, and `01 04`. The slider direction (7–11 ANC, 6 normal, 1–5 transparency) follows `tools/soundcore-device-faker/devices/a3954.toml` and the hardware note in [SckraT/OpenSCL4](https://github.com/SckraT/OpenSCL4). UI levels 6–10 are labels for those five ANC strengths.
 
-Issues and pull requests are accepted on both GitHub and Codeberg, although CI and releases are only on github.
+Details are in [ARCHITECTURE.md](ARCHITECTURE.md).
 
-- GitHub: https://github.com/Oppzippy/OpenSCQ30
-- Codeberg: https://codeberg.org/Oppzippy/OpenSCQ30
+## Android only (no iOS or TestFlight)
 
-## Contributing
+There is no iOS app and no TestFlight build. Liberty 4 Pro control in OpenSCQ30 uses **Classic Bluetooth RFCOMM**, not BLE. This app uses the same socket. That transport is the Android implementation in `android/adaptive-anc`.
 
-### Code
+## Install a debug APK
 
-See [docs/development.md](docs/development.md)
+GitHub Actions workflow **Adaptive ANC** (`.github/workflows/adaptive-anc.yml`) runs the unit tests, builds the debug APK, and uploads it as the artifact `adaptive-anc-debug-apk`.
 
-### Translations
+On a version tag `v*`, that same workflow attaches both `adaptive-anc-debug.apk` and `adaptive-anc-<tag>-debug.apk` to a GitHub Release. The stable name is what [the direct download](https://github.com/Bayou-Brains/adaptive-anc/releases/latest/download/adaptive-anc-debug.apk) uses. Debug APKs are not signed with a release key. Do not commit a keystore.
 
-[![Translation status](https://translate.codeberg.org/widget/openscq30/multi-auto.svg)](https://translate.codeberg.org/engage/openscq30/)
+Package id: `dev.bayoubrains.adaptiveanc` (`dev.bayoubrains.adaptiveanc.debug` for debug builds). The phone must be **Android 7.1.2 (API 25) or newer**. Android 7.1.2 rejects an APK whose `minSdk` is 26 with "There was a problem parsing the package."
 
-## Demo
+Pair the Liberty 4 Pro in Android Bluetooth settings, install the APK, grant microphone, Bluetooth, and notification permission, then choose the earbuds in the app. The dashboard must show serial prefix `3954` before you trust the connection.
 
-### Desktop
+## Build
 
-[desktop-demo.webm](https://github.com/user-attachments/assets/3df615f5-2e5d-44e8-9604-f5175c11ea5b)
+JDK 21 and Android SDK platform `android-37.2` plus build-tools `37.0.0`. From `android/`:
 
-### Android
+```sh
+export ANDROID_HOME="$HOME/android-sdk"
+./gradlew :adaptive-anc:testDebugUnitTest :adaptive-anc:assembleDebug
+```
 
-[android-demo.webm](https://github.com/user-attachments/assets/bf48a9f3-db73-4f26-b1e7-edac5f3fba32)
+The APK is `android/adaptive-anc/build/outputs/apk/debug/adaptive-anc-debug.apk`.
 
-## Building
+Module notes: [android/adaptive-anc/README.md](android/adaptive-anc/README.md).
 
-- Windows: [docs/build-windows.md](docs/build-windows.md)
-- MacOS: [docs/build-macos.md](docs/build-macos.md)
-- Linux: [docs/build-linux.md](docs/build-linux.md)
-- Android: [docs/build-android.md](docs/build-android.md)
+## Hardware testing
 
-## Running Tests
+Follow [HARDWARE_TESTING.md](HARDWARE_TESTING.md). Until those steps are done on a Liberty 4 Pro, treat earbud behavior as unverified.
 
-`just test` will run all unit and integration tests. To run tests for a specific package, use `just gui/ test` for example.
+## License and attribution
+
+This program is free software under the **GNU General Public License v3.0**. The license text is [LICENSE.txt](LICENSE.txt). Do not remove it.
+
+The codebase is a fork of **Oppzippy/OpenSCQ30**. Copyright in the inherited Rust, Android, and protocol sources remains with Oppzippy and the OpenSCQ30 contributors. Adaptive ANC additions are GPL-3.0-or-later and credit that upstream work in source headers where they copy packet layout.
+
+The A3954 sound-mode slider direction used by this app (noise canceling on slider 7–11, normal at 6, transparency on 1–5) is the mapping documented in OpenSCQ30's `a3954.toml` and confirmed in comments in **SckraT/OpenSCL4** `lib/src/devices/soundcore/a3954/modules/sound_modes/setting_handler.rs`. The handler checked into this fork still has those halves swapped; the Adaptive ANC app does not use that swapped handler.
+
+## More
+
+- [ARCHITECTURE.md](ARCHITECTURE.md)
+- [AGENTS.md](AGENTS.md)
+- [TASKS.md](TASKS.md)
+- [CHANGELOG.md](CHANGELOG.md)
+- [HARDWARE_TESTING.md](HARDWARE_TESTING.md)

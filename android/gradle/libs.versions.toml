@@ -17,6 +17,8 @@ jna = "5.19.1"
 junit = "4.13.2"
 kotlin = "2.4.21"
 kotlinxCoroutinesTest = "1.11.0"
+datastore = "1.1.7"
+androidxCore = "1.16.0"
 kotlinxSerializationJson = "1.13.0"
 ksp = "2.3.10"
 ktx = "1.7.0"
@@ -60,6 +62,9 @@ dagger-hilt-android-testing = { group = "com.google.dagger", name = "hilt-androi
 jna = { module = "net.java.dev.jna:jna", version.ref = "jna" }
 junit = { module = "junit:junit", version.ref = "junit" }
 kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "kotlinxCoroutinesTest" }
+kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "kotlinxCoroutinesTest" }
+androidx-datastore-preferences = { module = "androidx.datastore:datastore-preferences", version.ref = "datastore" }
+androidx-core = { module = "androidx.core:core-ktx", version.ref = "androidxCore" }
 kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinxSerializationJson" }
 mockk = { module = "io.mockk:mockk", version.ref = "mockk" }
 mockk-android = { module = "io.mockk:mockk-android", version.ref = "mockk" }

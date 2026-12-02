@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Adaptive ANC</string>
+    <string name="product_title">Adaptive ANC</string>
+    <string name="product_model">Soundcore Liberty 4 Pro (A3954)</string>
+    <string name="notification_channel_name">Liberty 4 Pro monitoring</string>
+    <string name="notification_channel_description">Shows the estimated noise level and the Soundcore Liberty 4 Pro (A3954) sound mode while monitoring is running. Not certified hearing protection. Uncalibrated readings are estimated dBA.</string>
+    <string name="action_pause">Pause automation</string>
+    <string name="action_max_anc">Maximum ANC</string>
+    <string name="action_stop">Stop monitoring</string>
+</resources>

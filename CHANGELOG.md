@@ -1,6 +1,30 @@
 # Changelog
 
+New entries are for **Adaptive ANC for Soundcore Liberty 4 Pro (A3954)**, the Android app in this repository. Entries from v2.13.0 downward are the inherited history of [Oppzippy/OpenSCQ30](https://github.com/Oppzippy/OpenSCQ30) and stay here so that upstream copyright and change history are not dropped. License: [LICENSE.txt](LICENSE.txt) (GPL-3.0).
+
 ## Unreleased
+
+### Adaptive ANC (Android, Liberty 4 Pro / A3954)
+
+#### Features
+
+- Add the on-device Adaptive ANC app (`android/adaptive-anc`) with dashboard, profiles, progressive bands, calibration, history, diagnostics, and simulation
+- Drive A3954 sound mode with the OpenSCQ30 RFCOMM commands `01 01`, `06 81`, and inbound `06 01` / `01 03` / `01 04`
+- Map the five ANC steps to UI levels 6–10 (wire slider 7–11) using the hardware-checked direction from OpenSCL4 and `a3954.toml`, not the swapped handler in this fork
+
+#### Notes
+
+- Manual RFCOMM connect and ANC / Normal / Transparency switching were confirmed on a physical Liberty 4 Pro with Android 7.1.2. Automatic switching is still unverified. See `HARDWARE_TESTING.md`
+- ANC levels are not a claimed decibel reduction. Readings are estimated dBA
+- Docs and in-app copy describe this repository as Adaptive ANC for Liberty 4 Pro (A3954) on Android. There is no iOS or TestFlight build because control uses Classic Bluetooth RFCOMM
+- Tagged releases upload `adaptive-anc-debug.apk` so `releases/latest/download/adaptive-anc-debug.apk` stays current, plus a versioned copy
+- `android/buildSrc` resolves Kotlin from Maven Central as well as the Gradle Plugin Portal, so the upstream Android unit-test job can configure on a cold cache
+- Lower `minSdk` to 25 (Android 7.1.2). Version 0.1.0 required API 26, which made Android 7.1.2 report "There was a problem parsing the package." Version 0.1.1 is signed with APK Signature Scheme v1 and v2
+- Skip the unprocessed microphone unless the phone reports support, and fall back when the first samples stay silent. In-app logs mirror to logcat tag `AdaptiveANC`
+- Estimated dBA adds a +94 dB phone-mic reference to A-weighted dBFS and stays inside 0–130. Peak is dBFS inside −100–0. Pause releases the microphone, Stop stops the foreground service, and the dashboard Connect button opens RFCOMM (secure, then insecure, including standard SPP)
+- ANC on can be set from 10 dBA through 110, and ANC off from 0 through 105, with off kept at least 5 dBA below on. The dashboard Auto status line shows the live decision, and Resume Auto clears the pause that a manual mode button starts
+- A `06 81` write that finishes on an open RFCOMM socket is treated as the new sound mode when the earbuds send no ack, so automation does not repeat the same command. Advertised SPP is tried before an unadvertised vendor UUID. The minimum switch interval can be set from 0 to 30 seconds
+- GPL-3.0 `LICENSE.txt` and OpenSCQ30 copyright stay in place. Slider direction is credited to OpenSCQ30 `a3954.toml` and SckraT/OpenSCL4
 
 ### General
 
