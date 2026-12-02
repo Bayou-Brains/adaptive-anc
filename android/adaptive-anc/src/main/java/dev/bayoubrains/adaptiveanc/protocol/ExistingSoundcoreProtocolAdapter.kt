@@ -90,14 +90,16 @@ class ExistingSoundcoreProtocolAdapter {
         val A3954_FAKER_VENDOR_UUID: String = "0cf12d31-fac3-4553-bd80-d6832e7b3954"
 
         /**
-         * Vendor UUIDs advertised by the device, then the A3954 faker UUID, then
-         * standard SPP. The connector tries a secure socket and then an insecure
-         * socket for each entry.
+         * UUIDs the phone already reported, then unadvertised fallbacks.
+         * An advertised `0cf12d31` vendor UUID comes first. If the phone only
+         * reported standard SPP, that is tried before the faker UUID.
+         * The connector tries a secure socket and then an insecure socket for each entry.
          */
         fun rfcommUuidOrder(advertised: List<String>): List<String> {
             val vendor = advertised.filter { isVendorRfcommUuid(it) }
-            val known = listOf(A3954_FAKER_VENDOR_UUID, STANDARD_SPP_UUID)
-            return (vendor + known).distinctBy { it.lowercase() }
+            val spp = advertised.filter { it.equals(STANDARD_SPP_UUID, ignoreCase = true) }
+            val fallbacks = listOf(A3954_FAKER_VENDOR_UUID, STANDARD_SPP_UUID)
+            return (vendor + spp + fallbacks).distinctBy { it.lowercase() }
         }
 
         /** Vendor UUID mask from `lib/src/devices/soundcore.rs`: last 20 bits vary. */

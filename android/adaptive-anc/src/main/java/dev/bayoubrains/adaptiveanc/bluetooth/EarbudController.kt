@@ -10,6 +10,7 @@ import dev.bayoubrains.adaptiveanc.protocol.DesiredMode
 import dev.bayoubrains.adaptiveanc.protocol.ExistingSoundcoreProtocolAdapter
 import dev.bayoubrains.adaptiveanc.protocol.InboundFramer
 import dev.bayoubrains.adaptiveanc.protocol.ParsedInbound
+import dev.bayoubrains.adaptiveanc.protocol.SoundcorePacketCodec
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -26,11 +27,22 @@ import kotlinx.coroutines.withTimeout
 enum class CommandOutcome {
     CONFIRMED,
     ACKNOWLEDGED_UNCONFIRMED,
+
+    /** The `06 81` frame was written and the socket stayed open, but no ack arrived. */
+    OPTIMISTIC,
     SUPPRESSED_DUPLICATE,
     DISCONNECTED,
     TIMED_OUT,
     NOT_CONFIRMED,
     FAILED,
+    WRITE_FAILED,
+    ;
+
+    /** The earbuds are treated as being in the requested mode. */
+    fun applied(): Boolean = this == CONFIRMED ||
+        this == ACKNOWLEDGED_UNCONFIRMED ||
+        this == OPTIMISTIC ||
+        this == SUPPRESSED_DUPLICATE
 }
 
 data class ManualChange(
@@ -41,8 +53,10 @@ data class ManualChange(
  * Reads and writes Liberty 4 Pro sound mode and battery through
  * [ExistingSoundcoreProtocolAdapter]. Commands are serialized. A request that
  * matches the last confirmed selection is not written. After a set, the
- * controller waits for the command ack and then reads state with `01 01`
- * when the device answers it.
+ * controller waits briefly for an ack. A Liberty 4 Pro often applies `06 81`
+ * without sending that ack. A write that finishes on an open socket is then
+ * treated as the new mode so automation does not send it again. `01 01` is
+ * still used when the earbuds answer it.
  *
  * Unsolicited `06 01` packets are manual changes from the earbuds, the case,
  * or another phone app such as the official Soundcore app. This controller
@@ -52,6 +66,7 @@ class EarbudController(
     private val protocol: ExistingSoundcoreProtocolAdapter = ExistingSoundcoreProtocolAdapter(),
     private val queue: BluetoothCommandQueue = BluetoothCommandQueue(),
     private val ackTimeoutMs: Long = 1_500,
+    private val soundModeAckTimeoutMs: Long = 400,
     private val trace: (String) -> Unit = {},
 ) {
     private val snapshotState = MutableStateFlow<A3954Snapshot?>(null)
@@ -65,12 +80,14 @@ class EarbudController(
     private val framer = InboundFramer()
     private val waiters = HashMap<dev.bayoubrains.adaptiveanc.protocol.Command, CompletableDeferred<ParsedInbound>>()
     private var writeInFlight = false
+    private var lastUnexpectedRxMs = 0L
 
     fun attach(next: SoundcoreTransport, scope: CoroutineScope) {
         detach()
         transport = next
         reader = scope.launch {
             next.incoming.collect { chunk ->
+                noteUnexpectedRx(chunk)
                 framer.push(chunk).forEach { handle(it) }
             }
         }
@@ -102,45 +119,75 @@ class EarbudController(
             val link = transport
             if (link == null || !link.connected.value) return@submit CommandOutcome.DISCONNECTED
             val bytes = protocol.setSoundMode(mode)
-            val ack = writeAndWait(link, bytes, ExistingSoundcoreProtocolAdapter.SET_SOUND_MODE)
-                ?: return@submit if (link.connected.value) CommandOutcome.TIMED_OUT else CommandOutcome.DISCONNECTED
-            if (ack !is ParsedInbound.Ack && ack !is ParsedInbound.SoundModeUpdate) {
-                return@submit CommandOutcome.FAILED
-            }
-            when (val state = readState()) {
-                CommandOutcome.CONFIRMED -> {
-                    val confirmed = snapshotState.value?.soundMode
-                    if (confirmed != null && confirmed.sameSelection(mode)) {
-                        trace("RX confirmed ${confirmed.displayLabel()}")
-                        CommandOutcome.CONFIRMED
-                    } else if (confirmed != null) {
-                        trace("RX state differs: ${confirmed.displayLabel()}")
-                        manualState.tryEmit(ManualChange(confirmed))
-                        CommandOutcome.NOT_CONFIRMED
-                    } else {
-                        CommandOutcome.ACKNOWLEDGED_UNCONFIRMED
+            when (val waited = writeAndWait(link, bytes, ExistingSoundcoreProtocolAdapter.SET_SOUND_MODE, soundModeAckTimeoutMs)) {
+                WriteWait.Failed -> {
+                    return@submit if (link.connected.value) CommandOutcome.WRITE_FAILED else CommandOutcome.DISCONNECTED
+                }
+                WriteWait.NoReply -> {
+                    if (!link.connected.value) return@submit CommandOutcome.DISCONNECTED
+                    rememberSentMode(mode)
+                    trace("optimistic ${mode.displayLabel()} (no ack, socket still open)")
+                    return@submit CommandOutcome.OPTIMISTIC
+                }
+                is WriteWait.Reply -> {
+                    val ack = waited.parsed
+                    if (ack !is ParsedInbound.Ack && ack !is ParsedInbound.SoundModeUpdate) {
+                        return@submit CommandOutcome.FAILED
+                    }
+                    when (val state = readState()) {
+                        CommandOutcome.CONFIRMED -> {
+                            val confirmed = snapshotState.value?.soundMode
+                            if (confirmed != null && confirmed.sameSelection(mode)) {
+                                trace("RX confirmed ${confirmed.displayLabel()}")
+                                CommandOutcome.CONFIRMED
+                            } else if (confirmed != null) {
+                                trace("RX state differs: ${confirmed.displayLabel()}")
+                                manualState.tryEmit(ManualChange(confirmed))
+                                CommandOutcome.NOT_CONFIRMED
+                            } else {
+                                rememberSentMode(mode)
+                                CommandOutcome.ACKNOWLEDGED_UNCONFIRMED
+                            }
+                        }
+                        else -> {
+                            if (link.connected.value && snapshotState.value?.soundMode?.sameSelection(mode) != true) {
+                                rememberSentMode(mode)
+                            }
+                            if (link.connected.value) CommandOutcome.ACKNOWLEDGED_UNCONFIRMED else CommandOutcome.DISCONNECTED
+                        }
                     }
                 }
-                else -> if (ack is ParsedInbound.Ack) CommandOutcome.ACKNOWLEDGED_UNCONFIRMED else state
             }
         }
 
     private suspend fun readState(): CommandOutcome {
         val link = transport
         if (link == null || !link.connected.value) return CommandOutcome.DISCONNECTED
-        val response = writeAndWait(
-            link,
-            protocol.requestState(),
-            ExistingSoundcoreProtocolAdapter.REQUEST_STATE,
-        ) ?: return if (link.connected.value) CommandOutcome.TIMED_OUT else CommandOutcome.DISCONNECTED
-        return if (response is ParsedInbound.State) CommandOutcome.CONFIRMED else CommandOutcome.FAILED
+        return when (
+            val waited = writeAndWait(
+                link,
+                protocol.requestState(),
+                ExistingSoundcoreProtocolAdapter.REQUEST_STATE,
+                ackTimeoutMs,
+            )
+        ) {
+            WriteWait.Failed -> if (link.connected.value) CommandOutcome.WRITE_FAILED else CommandOutcome.DISCONNECTED
+            WriteWait.NoReply -> if (link.connected.value) CommandOutcome.TIMED_OUT else CommandOutcome.DISCONNECTED
+            is WriteWait.Reply -> if (waited.parsed is ParsedInbound.State) {
+                CommandOutcome.CONFIRMED
+            } else {
+                CommandOutcome.FAILED
+            }
+        }
     }
 
     private suspend fun writeAndWait(
         link: SoundcoreTransport,
         bytes: ByteArray,
         command: dev.bayoubrains.adaptiveanc.protocol.Command,
-    ): ParsedInbound? {
+        timeoutMs: Long,
+    ): WriteWait {
+        if (!link.connected.value) return WriteWait.Failed
         val deferred = CompletableDeferred<ParsedInbound>()
         waiters[command] = deferred
         writeInFlight = true
@@ -152,18 +199,33 @@ class EarbudController(
             }
             try {
                 link.write(bytes)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
             } catch (_: Exception) {
-                return null
+                return WriteWait.Failed
             }
             return try {
-                withTimeout(ackTimeoutMs) { deferred.await() }
+                WriteWait.Reply(withTimeout(timeoutMs) { deferred.await() })
             } catch (_: TimeoutCancellationException) {
-                null
+                if (link.connected.value) WriteWait.NoReply else WriteWait.Failed
             }
         } finally {
             writeInFlight = false
             if (waiters[command] === deferred) waiters.remove(command)
         }
+    }
+
+    private fun rememberSentMode(mode: A3954SoundMode) {
+        val base = snapshotState.value ?: emptySnapshot()
+        snapshotState.value = base.copy(soundMode = mode)
+    }
+
+    private fun noteUnexpectedRx(chunk: ByteArray) {
+        if (chunk.isEmpty() || SoundcorePacketCodec.startsWithInboundPrefix(chunk)) return
+        val now = System.currentTimeMillis()
+        if (now - lastUnexpectedRxMs < 2_000) return
+        lastUnexpectedRxMs = now
+        trace("RX unexpected header ${chunk.size} bytes ${chunk.take(16).toByteArray().toHex()}")
     }
 
     private fun handle(packet: dev.bayoubrains.adaptiveanc.protocol.InboundPacket) {
@@ -217,6 +279,12 @@ class EarbudController(
         battery = dev.bayoubrains.adaptiveanc.protocol.BatteryReport(null, null, null, null, null, null),
         soundMode = null,
     )
+}
+
+private sealed interface WriteWait {
+    data class Reply(val parsed: ParsedInbound) : WriteWait
+    data object NoReply : WriteWait
+    data object Failed : WriteWait
 }
 
 private fun ByteArray.toHex(): String = joinToString(" ") { "%02X".format(it.toInt() and 0xFF) }

@@ -21,6 +21,16 @@ object SoundcorePacketCodec {
     val outboundPrefix = byteArrayOf(0x08, 0xEE.toByte(), 0x00, 0x00, 0x00)
     val inboundPrefix = byteArrayOf(0x09, 0xFF.toByte(), 0x00, 0x00, 0x01)
 
+    /** True when [bytes] begins with the inbound `09 FF` header, or a prefix of it. */
+    fun startsWithInboundPrefix(bytes: ByteArray): Boolean {
+        if (bytes.isEmpty()) return false
+        val compared = minOf(bytes.size, inboundPrefix.size)
+        for (index in 0 until compared) {
+            if (bytes[index] != inboundPrefix[index]) return false
+        }
+        return true
+    }
+
     const val HEADER_SIZE = 9 // direction(5) + command(2) + length(2)
     const val CHECKSUM_SIZE = 1
 

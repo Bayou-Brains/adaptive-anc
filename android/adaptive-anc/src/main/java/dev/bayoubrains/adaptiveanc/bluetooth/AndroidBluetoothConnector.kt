@@ -24,8 +24,8 @@ import java.util.UUID
 
 /**
  * Classic RFCOMM only. OpenSCQ30 explicitly does not connect to Soundcore
- * devices over BLE. UUIDs tried, in order: advertised vendor UUIDs, the A3954
- * faker UUID from `a3954.toml`, then the standard SPP UUID.
+ * devices over BLE. UUIDs the phone already listed are tried first (vendor
+ * `0cf12d31` before standard SPP). Unadvertised fallbacks come after that.
  */
 class AndroidBluetoothConnector(
     context: Context,

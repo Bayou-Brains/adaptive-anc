@@ -320,7 +320,7 @@ class MonitoringSession(
                 "command",
                 "Auto ${label(decision.target)} → $outcome (${formatDba(event.sample.estimatedDba)} dBA est.)",
             )
-            if (outcome == CommandOutcome.CONFIRMED || outcome == CommandOutcome.SUPPRESSED_DUPLICATE) {
+            if (outcome.applied()) {
                 engine.noteApplied(decision.target, clock.nowMs(), prefs.config.progressiveBands)
             }
         } else if (decision.status == EngineStatus.SUSPENDED_MIC && phrase == null) {

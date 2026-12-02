@@ -23,6 +23,7 @@ New entries are for **Adaptive ANC for Soundcore Liberty 4 Pro (A3954)**, the An
 - Skip the unprocessed microphone unless the phone reports support, and fall back when the first samples stay silent. In-app logs mirror to logcat tag `AdaptiveANC`
 - Estimated dBA adds a +94 dB phone-mic reference to A-weighted dBFS and stays inside 0–130. Peak is dBFS inside −100–0. Pause releases the microphone, Stop stops the foreground service, and the dashboard Connect button opens RFCOMM (secure, then insecure, including standard SPP)
 - ANC on can be set from 10 dBA through 110, and ANC off from 0 through 105, with off kept at least 5 dBA below on. The dashboard Auto status line shows the live decision, and Resume Auto clears the pause that a manual mode button starts
+- A `06 81` write that finishes on an open RFCOMM socket is treated as the new sound mode when the earbuds send no ack, so automation does not repeat the same command. Advertised SPP is tried before an unadvertised vendor UUID. The minimum switch interval can be set from 0 to 30 seconds
 - GPL-3.0 `LICENSE.txt` and OpenSCQ30 copyright stay in place. Slider direction is credited to OpenSCQ30 `a3954.toml` and SckraT/OpenSCL4
 
 ### General

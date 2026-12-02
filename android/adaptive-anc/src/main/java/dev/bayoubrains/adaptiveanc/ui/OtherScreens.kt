@@ -266,7 +266,7 @@ fun SettingsScreen(viewModel: RepoViewModel = viewModel()) {
             }
         }
         Text("Current quiet mode: ${config.quietMode}")
-        Text("Minimum switching interval ${config.minimumSwitchIntervalMs / 1000} s")
+        Text("Minimum switching interval ${config.minimumSwitchIntervalMs / 1000} s (0–30)")
         Slider(
             value = config.minimumSwitchIntervalMs.toFloat(),
             onValueChange = { value ->

@@ -61,6 +61,7 @@ There is no upstream field whose legal values are the integers 6, 7, 8, 9, 10 fo
 | Name match | "Liberty 4 Pro" or "A3954" is only a hint. Serial prefix `3954` is the check. | Connect and confirm the dashboard says the serial prefix matches. |
 | Wind-noise and airplane-update bytes | Copied from the last state into `06 81`. | Turn wind reduction on in OpenSCQ30, then let this app switch modes. Wind reduction should stay as it was. |
 | Impulse noise | Not claimed. | Clap next to the phone. The level may move, but the earbuds will not track the clap in real time. |
+| `06 81` ack | A finished write on an open socket is treated as the new mode after about 400 ms with no reply. A later `06 01` still replaces that mode. | Switch with automation on. The dashboard should settle on the new mode instead of sending the same `06 81` every minimum-switch interval. |
 | A-weighting vs a meter | IEC 61672 poles, bilinear, 0 dB at 1 kHz in unit tests. The phone mic is uncalibrated until you enter an offset. | Follow the calibration steps below. |
 
 No other command IDs are sent. Battery charging uses `01 04` only as an inbound report. There is no firmware-update or reboot command.

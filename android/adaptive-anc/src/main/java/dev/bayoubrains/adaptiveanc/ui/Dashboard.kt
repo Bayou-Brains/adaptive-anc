@@ -344,6 +344,14 @@ fun DashboardScreen(viewModel: DashboardViewModel = viewModel()) {
         IntSlider("Deactivation delay ms", config.deactivationDelayMs.toInt(), 0, 30_000) { value ->
             viewModel.updateConfig { it.copy(deactivationDelayMs = value.toLong()) }
         }
+        IntSlider(
+            "Minimum switch interval s",
+            (config.minimumSwitchIntervalMs / 1_000).toInt(),
+            0,
+            30,
+        ) { seconds ->
+            viewModel.updateConfig { it.copy(minimumSwitchIntervalMs = seconds * 1_000L) }
+        }
         Text("Levels 6–10 are the five ANC steps on the wire (slider 7–11). They are not a dB reduction.")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = { viewModel.manual(DesiredMode.Anc(config.ancLevel)) }) { Text("ANC") }
