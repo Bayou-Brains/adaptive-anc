@@ -2,7 +2,7 @@
 
 These steps are for the Android Adaptive ANC app and a **Soundcore Liberty 4 Pro, model A3954**. There is no iOS or TestFlight build to test. Control uses Classic Bluetooth RFCOMM.
 
-Nothing in this workspace was run against a physical Liberty 4 Pro. Every earbud behavior below is **unverified on hardware** until you complete the steps. Unit tests only check the codec, the engine, and fakes.
+Manual RFCOMM control was checked on one physical Liberty 4 Pro. Automatic noise-driven switching has not been checked on hardware yet. See [Verified on hardware](#verified-on-hardware). Unit tests check the codec, the engine, and fakes.
 
 The app is not certified hearing protection. Estimated dBA from the phone microphone is not a dosimeter reading. The app cannot reliably react to sudden impulse noises. ANC levels are earbud steps, not a measured reduction in decibels.
 
@@ -65,11 +65,23 @@ There is no upstream field whose legal values are the integers 6, 7, 8, 9, 10 fo
 
 No other command IDs are sent. Battery charging uses `01 04` only as an inbound report. There is no firmware-update or reboot command.
 
+## Verified on hardware
+
+On 2026-12-02 a Soundcore Liberty 4 Pro (A3954), paired over Classic Bluetooth to an Android 7.1.2 phone (Verizon Orbic RC555L), confirmed:
+
+- The dashboard **Connect** button opened an RFCOMM session to the paired earbuds.
+- The manual **ANC**, **Normal**, and **Transparency** buttons changed the earbud sound mode. The phone showed the command going out and a sound-mode update coming back, including a change to Normal.
+- Estimated dBA from the phone microphone was positive in that room (about 30–68 dBA), not a negative dBFS number.
+
+Automatic switching when the room crosses the on and off thresholds, and long-term stability of the link, are still for Daniel to confirm. Use the **Auto status** line on the dashboard. A manual button press pauses auto until **Resume Auto**.
+
+No hardware address is recorded here.
+
 ## Setup
 
 1. Pair Liberty 4 Pro in Android Bluetooth settings. Leave the official app closed for the first pass.
 2. Install the debug APK. Grant microphone, Bluetooth, and notification permission when the dashboard asks.
-3. Tap **Paired devices**, then the Liberty 4 Pro row.
+3. Tap **Connect**. The card should say Connected (RFCOMM) and show the service UUID. If more than one Soundcore device is paired, tap the Liberty 4 Pro row.
 4. Confirm the dashboard shows a serial prefix of 3954, left and right percents, and a case level when the case is in range. If the serial does not start with 3954, disconnect. The device is not this model.
 5. Tap **Start monitoring** while the activity is on screen. A foreground notification should show an estimated dBA and a mode. Force-stopping the app must not bring the notification back by itself. Rebooting the phone must not start recording.
 
@@ -81,7 +93,7 @@ Do these with automation off (the dashboard switch).
 2. Tap **Transparency** at level 1, then 5. Level 1 should be the weakest transparency step and level 5 the strongest. If those are reversed, the slider map is still wrong and automation must stay off.
 3. Tap **ANC** at level 6, then 10. Level 6 should be the weakest ANC step above normal. Level 10 should be the strongest. Compare each step with the official app if you can, and write down that app's labels.
 4. Press the earbud or case control that changes ambient mode. The dashboard mode should change without this app writing first, and automation should pause.
-5. Toggle automation on. Use a steady noise source (fan, pink noise), not claps. Cross the activation threshold and hold past the activation delay. The mode should become the selected ANC level once, not a burst of duplicate writes. Drop below the off threshold and hold past the deactivation delay. It should return to transparency or normal, whichever quiet mode is set.
+5. Toggle automation on. The **Auto status** line should say what the engine is waiting for. ANC on can be set from 10 dBA and ANC off from 0 dBA; off stays at least 5 dBA below on. Use a steady noise source (fan, pink noise), not claps. Cross the activation threshold and hold past the activation delay. The mode should become the selected ANC level once, not a burst of duplicate writes. Drop below the off threshold and hold past the deactivation delay. It should return to transparency or normal, whichever quiet mode is set. If a manual button was used, the line says manual override is active until **Resume Auto**.
 6. Hold the level between the two thresholds. The mode should stay put.
 7. Turn Bluetooth off. The app should retry a few times with increasing pauses, then stop with a failure, without spinning forever. Turn Bluetooth on and connect again from the dashboard.
 

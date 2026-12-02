@@ -14,7 +14,7 @@ New entries are for **Adaptive ANC for Soundcore Liberty 4 Pro (A3954)**, the An
 
 #### Notes
 
-- Earbud behavior is unverified on physical hardware here. See `HARDWARE_TESTING.md`
+- Manual RFCOMM connect and ANC / Normal / Transparency switching were confirmed on a physical Liberty 4 Pro with Android 7.1.2. Automatic switching is still unverified. See `HARDWARE_TESTING.md`
 - ANC levels are not a claimed decibel reduction. Readings are estimated dBA
 - Docs and in-app copy describe this repository as Adaptive ANC for Liberty 4 Pro (A3954) on Android. There is no iOS or TestFlight build because control uses Classic Bluetooth RFCOMM
 - Tagged releases upload `adaptive-anc-debug.apk` so `releases/latest/download/adaptive-anc-debug.apk` stays current, plus a versioned copy
@@ -22,6 +22,7 @@ New entries are for **Adaptive ANC for Soundcore Liberty 4 Pro (A3954)**, the An
 - Lower `minSdk` to 25 (Android 7.1.2). Version 0.1.0 required API 26, which made Android 7.1.2 report "There was a problem parsing the package." Version 0.1.1 is signed with APK Signature Scheme v1 and v2
 - Skip the unprocessed microphone unless the phone reports support, and fall back when the first samples stay silent. In-app logs mirror to logcat tag `AdaptiveANC`
 - Estimated dBA adds a +94 dB phone-mic reference to A-weighted dBFS and stays inside 0–130. Peak is dBFS inside −100–0. Pause releases the microphone, Stop stops the foreground service, and the dashboard Connect button opens RFCOMM (secure, then insecure, including standard SPP)
+- ANC on can be set from 10 dBA through 110, and ANC off from 0 through 105, with off kept at least 5 dBA below on. The dashboard Auto status line shows the live decision, and Resume Auto clears the pause that a manual mode button starts
 - GPL-3.0 `LICENSE.txt` and OpenSCQ30 copyright stay in place. Slider direction is credited to OpenSCQ30 `a3954.toml` and SckraT/OpenSCL4
 
 ### General

@@ -76,8 +76,7 @@ class AppContainer(application: Application) {
         }
         scope.launch {
             earbuds.manualChanges.collect { change ->
-                val config = settings.current().config
-                engine.noteUserOverride(clock.nowMs(), config)
+                session.noteExternalManualChange()
                 diagnostics.log("manual", "Device changed mode to ${change.mode.displayLabel()}")
             }
         }

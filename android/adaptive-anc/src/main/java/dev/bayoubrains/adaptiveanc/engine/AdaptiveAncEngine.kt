@@ -54,6 +54,14 @@ class AdaptiveAncEngine(
         clearPending()
     }
 
+    /** Null when auto may run. [Long.MAX_VALUE] means paused until [resumeAutomation]. */
+    fun overrideRemainingMs(nowMs: Long = clock.nowMs()): Long? {
+        val until = overrideUntilMs ?: return null
+        if (until == Long.MAX_VALUE) return Long.MAX_VALUE
+        val left = until - nowMs
+        return if (left > 0) left else null
+    }
+
     fun noteAttempt(nowMs: Long = clock.nowMs()) {
         lastAttemptMs = nowMs
     }
@@ -140,16 +148,26 @@ class AdaptiveAncEngine(
                 EngineStatus.WAITING_DELAY,
                 null,
                 "Waiting ${delay - elapsed} ms before switching",
+                waitRemainingMs = delay - elapsed,
+                pending = desired,
             )
         }
-        if (lastAttemptMs != Long.MIN_VALUE && nowMs - lastAttemptMs < config.minimumSwitchIntervalMs) {
+        val sinceAttempt = if (lastAttemptMs == Long.MIN_VALUE) Long.MAX_VALUE else nowMs - lastAttemptMs
+        if (sinceAttempt < config.minimumSwitchIntervalMs) {
             return EngineDecision(
                 EngineStatus.WAITING_INTERVAL,
                 null,
                 "Minimum switching interval has not elapsed",
+                waitRemainingMs = config.minimumSwitchIntervalMs - sinceAttempt,
+                pending = desired,
             )
         }
-        return EngineDecision(EngineStatus.APPLY, desired, "Threshold held long enough")
+        return EngineDecision(
+            EngineStatus.APPLY,
+            desired,
+            "Threshold held long enough",
+            pending = desired,
+        )
     }
 
     private fun selectSimple(dba: Double, config: EngineConfig, deviceMode: DesiredMode?): DesiredMode? {

@@ -5,9 +5,13 @@
 package dev.bayoubrains.adaptiveanc
 
 import dev.bayoubrains.adaptiveanc.engine.AdaptiveAncEngine
+import dev.bayoubrains.adaptiveanc.engine.AutoInputs
 import dev.bayoubrains.adaptiveanc.engine.BandAction
 import dev.bayoubrains.adaptiveanc.engine.EngineConfig
+import dev.bayoubrains.adaptiveanc.engine.EngineDecision
 import dev.bayoubrains.adaptiveanc.engine.EngineStatus
+import dev.bayoubrains.adaptiveanc.engine.autoLogPhrase
+import dev.bayoubrains.adaptiveanc.engine.describeAuto
 import dev.bayoubrains.adaptiveanc.engine.ManualMonotonicClock
 import dev.bayoubrains.adaptiveanc.engine.NoiseSample
 import dev.bayoubrains.adaptiveanc.engine.OverrideBehavior
@@ -88,7 +92,18 @@ class AdaptiveAncEngineTest {
         assertNotNull(EngineConfig(ancLevel = 5).validationError())
         assertNotNull(EngineConfig(ancLevel = 11).validationError())
         assertNotNull(EngineConfig(transparencyLevel = 0).validationError())
-        assertNotNull(EngineConfig(ancActivationThresholdDba = 40).validationError())
+        assertNotNull(
+            EngineConfig(ancActivationThresholdDba = 9, ancDeactivationThresholdDba = 0).validationError(),
+        )
+        assertNull(
+            EngineConfig(ancActivationThresholdDba = 10, ancDeactivationThresholdDba = 0).validationError(),
+        )
+        assertNull(
+            EngineConfig(ancActivationThresholdDba = 45, ancDeactivationThresholdDba = 0).validationError(),
+        )
+        assertNull(
+            EngineConfig(ancActivationThresholdDba = 10, ancDeactivationThresholdDba = 5).validationError(),
+        )
         val overlap = listOf(
             ProgressiveBand(0, 50, BandAction.Normal),
             ProgressiveBand(40, 80, BandAction.Anc(6)),
@@ -176,5 +191,142 @@ class EngineConfigRangeTest {
         assertEquals(250, config.activationDelayMs)
         assertEquals(3_000, config.deactivationDelayMs)
         assertTrue(config.validationError() == null)
+    }
+
+    @Test
+    fun lowThresholdsStayValidAndSlidersKeepAGap() {
+        val quiet = EngineConfig(ancActivationThresholdDba = 10, ancDeactivationThresholdDba = 0)
+        assertNull(quiet.validationError())
+        val loweredOn = EngineConfig().withActivationThreshold(10)
+        assertEquals(10, loweredOn.ancActivationThresholdDba)
+        assertEquals(5, loweredOn.ancDeactivationThresholdDba)
+        assertNull(loweredOn.validationError())
+        val loweredOff = EngineConfig().withDeactivationThreshold(0)
+        assertEquals(75, loweredOff.ancActivationThresholdDba)
+        assertEquals(0, loweredOff.ancDeactivationThresholdDba)
+        val raisedOff = EngineConfig().withDeactivationThreshold(105)
+        assertEquals(110, raisedOff.ancActivationThresholdDba)
+        assertEquals(105, raisedOff.ancDeactivationThresholdDba)
+        assertNull(raisedOff.validationError())
+        val encoded = dev.bayoubrains.adaptiveanc.data.ProfileCodec.encode(
+            listOf(
+                dev.bayoubrains.adaptiveanc.data.AncProfile("low", "Low", false, quiet),
+            ),
+        )
+        val decoded = dev.bayoubrains.adaptiveanc.data.ProfileCodec.decode(encoded).single()
+        assertEquals(10, decoded.config.ancActivationThresholdDba)
+        assertEquals(0, decoded.config.ancDeactivationThresholdDba)
+    }
+}
+
+class AutoStatusTest {
+    private fun inputs(
+        connected: Boolean = true,
+        monitoring: Boolean = true,
+        pausedByUser: Boolean = false,
+        config: EngineConfig = EngineConfig(ancActivationThresholdDba = 45, ancDeactivationThresholdDba = 35),
+        estimatedDba: Double? = 38.0,
+        engineStatus: EngineStatus? = EngineStatus.HOLDING,
+        waitRemainingMs: Long? = null,
+        pendingMode: DesiredMode? = null,
+        currentMode: DesiredMode? = DesiredMode.Transparency(3),
+        overrideRemainingMs: Long? = null,
+    ) = AutoInputs(
+        connected, monitoring, pausedByUser, config, estimatedDba, engineStatus,
+        waitRemainingMs, pendingMode, currentMode, overrideRemainingMs,
+    )
+
+    @Test
+    fun dashboardLinesMatchTheLiveCases() {
+        val config = EngineConfig(ancActivationThresholdDba = 45, ancDeactivationThresholdDba = 35)
+        assertEquals(
+            "Auto active — waiting to exceed 45 dBA (now 38 dBA)",
+            describeAuto(inputs(config = config, estimatedDba = 38.0)).line,
+        )
+        assertEquals(
+            "Auto active — loud (62 dBA ≥ 45 dBA), switching to ANC in 1.4s...",
+            describeAuto(
+                inputs(
+                    config = config,
+                    estimatedDba = 62.0,
+                    engineStatus = EngineStatus.WAITING_DELAY,
+                    waitRemainingMs = 1_400,
+                    pendingMode = DesiredMode.Anc(10),
+                ),
+            ).line,
+        )
+        assertEquals(
+            "Auto active — quiet (28 dBA ≤ 35 dBA), switching to Transparency in 4.2s...",
+            describeAuto(
+                inputs(
+                    config = config,
+                    estimatedDba = 28.0,
+                    engineStatus = EngineStatus.WAITING_DELAY,
+                    waitRemainingMs = 4_200,
+                    pendingMode = DesiredMode.Transparency(3),
+                ),
+            ).line,
+        )
+        val paused = describeAuto(inputs(overrideRemainingMs = 90_000))
+        assertEquals("Auto paused — manual override active (1m 30s left)", paused.line)
+        assertTrue(paused.resumeOffered)
+        val untilResume = describeAuto(inputs(overrideRemainingMs = Long.MAX_VALUE))
+        assertEquals(
+            "Auto paused — manual override active (until you tap Resume Auto)",
+            untilResume.line,
+        )
+        assertTrue(untilResume.resumeOffered)
+        assertEquals("Auto paused by user", describeAuto(inputs(pausedByUser = true)).line)
+        assertEquals(
+            "Auto waiting — connect Liberty 4 Pro first",
+            describeAuto(inputs(connected = false)).line,
+        )
+    }
+
+    @Test
+    fun logsNameTheSwitchTheHoldAndTheBlocks() {
+        val config = EngineConfig(ancActivationThresholdDba = 45, ancDeactivationThresholdDba = 35)
+        assertEquals(
+            "auto switch -> ANC 10 (est 62 dBA >= 45 dBA)",
+            autoLogPhrase(
+                connected = true,
+                decision = EngineDecision(EngineStatus.APPLY, DesiredMode.Anc(10), "apply", pending = DesiredMode.Anc(10)),
+                config = config,
+                estimatedDba = 62.0,
+            ),
+        )
+        assertEquals(
+            "auto blocked: manual override",
+            autoLogPhrase(
+                connected = true,
+                decision = EngineDecision(EngineStatus.SUSPENDED_OVERRIDE, null, "paused"),
+                config = config,
+                estimatedDba = 62.0,
+            ),
+        )
+        assertEquals(
+            "auto blocked: disconnected",
+            autoLogPhrase(
+                connected = false,
+                decision = EngineDecision(EngineStatus.APPLY, DesiredMode.Anc(10), "apply"),
+                config = config,
+                estimatedDba = 62.0,
+            ),
+        )
+        assertEquals(
+            "auto hold -> ANC 10 in 1400 ms (est 62 dBA >= 45 dBA)",
+            autoLogPhrase(
+                connected = true,
+                decision = EngineDecision(
+                    EngineStatus.WAITING_DELAY,
+                    null,
+                    "waiting",
+                    waitRemainingMs = 1_400,
+                    pending = DesiredMode.Anc(10),
+                ),
+                config = config,
+                estimatedDba = 62.0,
+            ),
+        )
     }
 }

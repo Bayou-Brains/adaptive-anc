@@ -48,7 +48,9 @@ import dev.bayoubrains.adaptiveanc.bluetooth.CommandOutcome
 import dev.bayoubrains.adaptiveanc.bluetooth.ConnectionStatus
 import dev.bayoubrains.adaptiveanc.bluetooth.PairedDevice
 import dev.bayoubrains.adaptiveanc.data.AppSettings
+import dev.bayoubrains.adaptiveanc.engine.AutoInputs
 import dev.bayoubrains.adaptiveanc.engine.EngineConfig
+import dev.bayoubrains.adaptiveanc.engine.describeAuto
 import dev.bayoubrains.adaptiveanc.protocol.DesiredMode
 import dev.bayoubrains.adaptiveanc.protocol.ExistingSoundcoreProtocolAdapter
 import dev.bayoubrains.adaptiveanc.service.MonitoringForegroundService
@@ -152,6 +154,7 @@ class DashboardViewModel(app: Application) : AndroidViewModel(app) {
 
     fun pause() = container.session.pauseAutomation()
     fun resume() = container.session.resumeAutomation()
+    fun resumeAuto() = container.session.resumeAuto()
 
     fun stopMonitoring(context: Context) {
         container.session.stop()
@@ -257,7 +260,31 @@ fun DashboardScreen(viewModel: DashboardViewModel = viewModel()) {
         if (session.clipped) Text("Microphone is clipping. The estimate is unreliable.", color = MaterialTheme.colorScheme.error)
         NoiseMeter(dba = dba, activation = config.ancActivationThresholdDba, deactivation = config.ancDeactivationThresholdDba)
         Text("Sound mode: ${snapshot?.soundMode?.displayLabel() ?: session.modeLabel}")
-        Text(session.status, style = MaterialTheme.typography.bodySmall)
+        val auto = describeAuto(
+            AutoInputs(
+                connected = connected,
+                monitoring = session.running,
+                pausedByUser = session.userPaused,
+                config = config,
+                estimatedDba = session.estimatedDba,
+                engineStatus = session.engineStatus,
+                waitRemainingMs = session.waitRemainingMs,
+                pendingMode = session.pendingMode,
+                currentMode = snapshot?.soundMode?.desiredOrNull(),
+                overrideRemainingMs = session.overrideRemainingMs,
+            ),
+        )
+        Text("Auto status", style = MaterialTheme.typography.titleMedium)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(auto.line, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+            if (auto.resumeOffered) {
+                Button(onClick = viewModel::resumeAuto) { Text("Resume Auto") }
+            }
+        }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
             Text("Automation")
             Switch(
@@ -285,12 +312,26 @@ fun DashboardScreen(viewModel: DashboardViewModel = viewModel()) {
         if (!permissions.allPermissionsGranted) {
             Text("Microphone, Bluetooth, and notification permission are required before monitoring can start.")
         }
-        IntSlider("ANC on at", config.ancActivationThresholdDba, 45, 100) { value ->
-            viewModel.updateConfig { it.copy(ancActivationThresholdDba = value) }
+        IntSlider(
+            "ANC on at",
+            config.ancActivationThresholdDba,
+            EngineConfig.MIN_ANC_ON_DBA,
+            EngineConfig.MAX_ANC_ON_DBA,
+        ) { value ->
+            viewModel.updateConfig { it.withActivationThreshold(value) }
         }
-        IntSlider("ANC off at", config.ancDeactivationThresholdDba, 30, 99) { value ->
-            viewModel.updateConfig { it.copy(ancDeactivationThresholdDba = value) }
+        IntSlider(
+            "ANC off at",
+            config.ancDeactivationThresholdDba,
+            EngineConfig.MIN_ANC_OFF_DBA,
+            EngineConfig.MAX_ANC_OFF_DBA,
+        ) { value ->
+            viewModel.updateConfig { it.withDeactivationThreshold(value) }
         }
+        Text(
+            "Off stays at least ${EngineConfig.MIN_THRESHOLD_GAP_DBA} dBA below on. Dragging one moves the other when they get too close.",
+            style = MaterialTheme.typography.bodySmall,
+        )
         IntSlider("ANC level", config.ancLevel, 6, 10) { value ->
             viewModel.updateConfig { it.copy(ancLevel = value) }
         }
@@ -318,9 +359,9 @@ fun DashboardScreen(viewModel: DashboardViewModel = viewModel()) {
 
 @Composable
 private fun NoiseMeter(dba: Double?, activation: Int, deactivation: Int) {
-    val fraction = (((dba ?: deactivation.toDouble()) - 30.0) / 70.0).coerceIn(0.0, 1.0).toFloat()
+    val fraction = ((dba ?: deactivation.toDouble()) / 110.0).coerceIn(0.0, 1.0).toFloat()
     LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
-    Text("Meter spans about 30–100 estimated dBA. On ${activation}, off ${deactivation}.")
+    Text("Meter spans about 0–110 estimated dBA. On ${activation}, off ${deactivation}.")
 }
 
 @Composable
@@ -331,7 +372,7 @@ private fun IntSlider(label: String, value: Int, min: Int, max: Int, onChange: (
             value = value.toFloat(),
             onValueChange = { onChange(it.roundToInt().coerceIn(min, max)) },
             valueRange = min.toFloat()..max.toFloat(),
-            steps = (max - min - 1).coerceIn(0, 20),
+            steps = if (max - min <= 21) (max - min - 1).coerceAtLeast(0) else 0,
         )
     }
 }

@@ -86,6 +86,8 @@ class EarbudController(
 
     fun confirmedMode(): A3954SoundMode? = snapshotState.value?.soundMode
 
+    fun linkConnected(): Boolean = transport?.connected?.value == true
+
     suspend fun refreshState(): CommandOutcome = queue.submit { readState() }
 
     suspend fun setDesired(desired: DesiredMode, force: Boolean = false): CommandOutcome =

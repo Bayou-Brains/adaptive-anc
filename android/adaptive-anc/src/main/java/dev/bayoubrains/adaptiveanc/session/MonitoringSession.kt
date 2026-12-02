@@ -13,8 +13,11 @@ import dev.bayoubrains.adaptiveanc.data.NoiseHistoryRepository
 import dev.bayoubrains.adaptiveanc.data.NoiseHistorySample
 import dev.bayoubrains.adaptiveanc.data.SettingsRepository
 import dev.bayoubrains.adaptiveanc.engine.AdaptiveAncEngine
+import dev.bayoubrains.adaptiveanc.engine.AutoInputs
 import dev.bayoubrains.adaptiveanc.engine.EngineStatus
 import dev.bayoubrains.adaptiveanc.engine.MonotonicClock
+import dev.bayoubrains.adaptiveanc.engine.autoLogPhrase
+import dev.bayoubrains.adaptiveanc.engine.describeAuto
 import dev.bayoubrains.adaptiveanc.noise.AmbientNoiseMonitor
 import dev.bayoubrains.adaptiveanc.noise.LogLine
 import dev.bayoubrains.adaptiveanc.noise.MonitorConfig
@@ -43,6 +46,11 @@ data class SessionUi(
     val status: String = "Not monitoring",
     val microphone: String = "",
     val failure: String? = null,
+    val userPaused: Boolean = false,
+    val engineStatus: EngineStatus? = null,
+    val waitRemainingMs: Long? = null,
+    val pendingMode: DesiredMode? = null,
+    val overrideRemainingMs: Long? = null,
 )
 
 class MonitoringSession(
@@ -72,6 +80,7 @@ class MonitoringSession(
     fun start() {
         diagnostics.info("monitor", "monitoring start")
         micPaused.value = false
+        uiState.value = uiState.value.copy(userPaused = false, running = true)
         runState.onStart()
         engine.setRuntimeEnabled(true)
         if (job?.isActive == true) return
@@ -91,6 +100,10 @@ class MonitoringSession(
             failure = null,
             estimatedDba = null,
             peakDbfs = null,
+            userPaused = false,
+            engineStatus = null,
+            waitRemainingMs = null,
+            pendingMode = null,
         )
     }
 
@@ -100,7 +113,11 @@ class MonitoringSession(
         engine.setRuntimeEnabled(false)
         micPaused.value = true
         capture?.cancel()
-        uiState.value = uiState.value.copy(status = "Paused", running = job?.isActive == true)
+        uiState.value = uiState.value.copy(
+            status = "Auto paused by user",
+            running = job?.isActive == true,
+            userPaused = true,
+        )
     }
 
     fun resumeAutomation() {
@@ -110,7 +127,13 @@ class MonitoringSession(
         if (wasPaused) runState.onResume()
         engine.setRuntimeEnabled(true)
         engine.resumeAutomation()
-        uiState.value = uiState.value.copy(status = "Resuming", failure = null, running = true)
+        uiState.value = uiState.value.copy(
+            status = "Resuming",
+            failure = null,
+            running = true,
+            userPaused = false,
+            overrideRemainingMs = null,
+        )
         if (job?.isActive != true) {
             runState.onStart()
             job = scope.launch { runMonitoring() }
@@ -126,14 +149,42 @@ class MonitoringSession(
             uiState.value = uiState.value.copy(
                 status = "Maximum ANC ($outcome)",
                 modeLabel = earbuds.confirmedMode()?.displayLabel() ?: uiState.value.modeLabel,
+                overrideRemainingMs = engine.overrideRemainingMs(clock.nowMs()),
+                engineStatus = EngineStatus.SUSPENDED_OVERRIDE,
             )
         }
+    }
+
+    fun noteExternalManualChange() {
+        scope.launch {
+            val current = settings.current()
+            engine.noteUserOverride(clock.nowMs(), current.config)
+            uiState.value = uiState.value.copy(
+                overrideRemainingMs = engine.overrideRemainingMs(clock.nowMs()),
+                engineStatus = EngineStatus.SUSPENDED_OVERRIDE,
+            )
+        }
+    }
+
+    fun resumeAuto() {
+        engine.resumeAutomation()
+        diagnostics.info("engine", "auto resumed")
+        uiState.value = uiState.value.copy(
+            overrideRemainingMs = null,
+            engineStatus = null,
+            status = "Auto active — waiting for a level",
+        )
     }
 
     suspend fun sendManual(mode: DesiredMode): CommandOutcome {
         diagnostics.info("command", "manual button ${label(mode)}")
         val current = settings.current()
         engine.noteUserOverride(clock.nowMs(), current.config)
+        uiState.value = uiState.value.copy(
+            overrideRemainingMs = engine.overrideRemainingMs(clock.nowMs()),
+            engineStatus = EngineStatus.SUSPENDED_OVERRIDE,
+            status = "Auto paused — manual override active (until you tap Resume Auto)",
+        )
         val outcome = earbuds.setDesired(mode)
         diagnostics.info("command", "Manual ${label(mode)}: $outcome")
         return outcome
@@ -256,24 +307,39 @@ class MonitoringSession(
             config = prefs.config,
             deviceModeUnusable = unusable,
         )
-        if (decision.status == EngineStatus.APPLY && decision.target != null) {
+        val connected = earbuds.linkConnected()
+        val phrase = autoLogPhrase(connected, decision, prefs.config, event.sample.estimatedDba)
+        if (phrase != null && phrase != lastDecision) {
+            lastDecision = phrase
+            diagnostics.info("engine", phrase)
+        }
+        if (decision.status == EngineStatus.APPLY && decision.target != null && connected) {
             engine.noteAttempt(clock.nowMs())
             val outcome = earbuds.setDesired(decision.target)
-            diagnostics.log(
+            diagnostics.info(
                 "command",
                 "Auto ${label(decision.target)} → $outcome (${formatDba(event.sample.estimatedDba)} dBA est.)",
             )
             if (outcome == CommandOutcome.CONFIRMED || outcome == CommandOutcome.SUPPRESSED_DUPLICATE) {
                 engine.noteApplied(decision.target, clock.nowMs(), prefs.config.progressiveBands)
             }
-        } else if (decision.status == EngineStatus.SUSPENDED_MIC) {
+        } else if (decision.status == EngineStatus.SUSPENDED_MIC && phrase == null) {
             diagnostics.warn("engine", decision.reason)
         }
-        val decisionLine = "${decision.status}: ${decision.reason}"
-        if (decisionLine != lastDecision) {
-            lastDecision = decisionLine
-            diagnostics.info("engine", decisionLine)
-        }
+        val described = describeAuto(
+            AutoInputs(
+                connected = connected,
+                monitoring = true,
+                pausedByUser = false,
+                config = prefs.config,
+                estimatedDba = event.sample.estimatedDba,
+                engineStatus = decision.status,
+                waitRemainingMs = decision.waitRemainingMs,
+                pendingMode = decision.pending,
+                currentMode = desired,
+                overrideRemainingMs = engine.overrideRemainingMs(clock.nowMs()),
+            ),
+        )
         if (!loggedFirstLevel) {
             loggedFirstLevel = true
             diagnostics.info(
@@ -299,8 +365,13 @@ class MonitoringSession(
             calibrated = event.sample.calibrated,
             clipped = event.sample.clipped,
             modeLabel = modeLabel,
-            status = decision.reason,
+            status = described.line,
             failure = null,
+            userPaused = false,
+            engineStatus = decision.status,
+            waitRemainingMs = decision.waitRemainingMs,
+            pendingMode = decision.pending,
+            overrideRemainingMs = engine.overrideRemainingMs(clock.nowMs()),
         )
         if (nowEpoch - lastHistoryMs >= 2_000 && event.sample.estimatedDba.isFinite()) {
             lastHistoryMs = nowEpoch

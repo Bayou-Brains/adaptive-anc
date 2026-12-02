@@ -71,15 +71,36 @@ data class EngineConfig(
 
     fun loudDesired(): DesiredMode = DesiredMode.Anc(ancLevel)
 
+    /** Keeps ANC on and ANC off inside the legal ranges and at least [MIN_THRESHOLD_GAP_DBA] apart. */
+    fun withActivationThreshold(value: Int): EngineConfig {
+        val on = value.coerceIn(MIN_ANC_ON_DBA, MAX_ANC_ON_DBA)
+        val off = ancDeactivationThresholdDba
+            .coerceAtMost(on - MIN_THRESHOLD_GAP_DBA)
+            .coerceIn(MIN_ANC_OFF_DBA, MAX_ANC_OFF_DBA)
+        return copy(ancActivationThresholdDba = on, ancDeactivationThresholdDba = off)
+    }
+
+    /** Raises ANC on when the requested off threshold would close the gap. */
+    fun withDeactivationThreshold(value: Int): EngineConfig {
+        val requestedOff = value.coerceIn(MIN_ANC_OFF_DBA, MAX_ANC_OFF_DBA)
+        val on = ancActivationThresholdDba
+            .coerceAtLeast(requestedOff + MIN_THRESHOLD_GAP_DBA)
+            .coerceIn(MIN_ANC_ON_DBA, MAX_ANC_ON_DBA)
+        val off = requestedOff
+            .coerceAtMost(on - MIN_THRESHOLD_GAP_DBA)
+            .coerceIn(MIN_ANC_OFF_DBA, MAX_ANC_OFF_DBA)
+        return copy(ancActivationThresholdDba = on, ancDeactivationThresholdDba = off)
+    }
+
     fun validationError(): String? {
-        if (ancActivationThresholdDba !in 45..100) {
-            return "ANC activation threshold must be 45–100 dBA"
+        if (ancActivationThresholdDba !in MIN_ANC_ON_DBA..MAX_ANC_ON_DBA) {
+            return "ANC on threshold must be $MIN_ANC_ON_DBA–$MAX_ANC_ON_DBA dBA"
         }
-        if (ancDeactivationThresholdDba !in 30..99) {
-            return "ANC deactivation threshold must be 30–99 dBA"
+        if (ancDeactivationThresholdDba !in MIN_ANC_OFF_DBA..MAX_ANC_OFF_DBA) {
+            return "ANC off threshold must be $MIN_ANC_OFF_DBA–$MAX_ANC_OFF_DBA dBA"
         }
-        if (ancDeactivationThresholdDba >= ancActivationThresholdDba) {
-            return "Deactivation threshold must be below the activation threshold"
+        if (ancActivationThresholdDba - ancDeactivationThresholdDba < MIN_THRESHOLD_GAP_DBA) {
+            return "ANC off must be at least $MIN_THRESHOLD_GAP_DBA dBA below ANC on"
         }
         if (ancLevel !in DesiredMode.ANC_LEVELS) return "ANC level must be 6–10"
         if (transparencyLevel !in DesiredMode.TRANSPARENCY_LEVELS) {
@@ -95,6 +116,12 @@ data class EngineConfig(
     }
 
     companion object {
+        const val MIN_ANC_ON_DBA = 10
+        const val MAX_ANC_ON_DBA = 110
+        const val MIN_ANC_OFF_DBA = 0
+        const val MAX_ANC_OFF_DBA = 105
+        const val MIN_THRESHOLD_GAP_DBA = 5
+
         fun progressiveError(bands: List<ProgressiveBand>): String? {
             if (bands.isEmpty()) return "Progressive mode needs at least one band"
             var previousMax: Int? = null
@@ -155,4 +182,6 @@ data class EngineDecision(
     val status: EngineStatus,
     val target: DesiredMode?,
     val reason: String,
+    val waitRemainingMs: Long? = null,
+    val pending: DesiredMode? = null,
 )
